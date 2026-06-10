@@ -1,0 +1,22 @@
+# Build outputs
+build/
+build-tsan/
+
+# Benchmark and runtime outputs
+bench_results.md
+*.prof
+*.profraw
+*.profdata
+
+# Editor / OS noise
+.DS_Store
+
+# Agent config + working notes — kept local for now (revisit before going public).
+# These carry absolute paths / project-internal framing; decide per-file later.
+AGENTS.md
+CLAUDE.md
+CONTEXT.md
+docs/agents/
+.scratch/
+.claude/
+
