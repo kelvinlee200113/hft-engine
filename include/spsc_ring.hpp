@@ -12,9 +12,7 @@
 #include <atomic>
 #include <cstddef>
 
-// Apple M4 P-core effective L1 cache line is 128 B (T00: host=128, guest reports 64;
-// we pad to the host line). Padding keeps producer/consumer state off shared lines.
-constexpr std::size_t CACHELINE = 128;
+#include "types.hpp"  // CACHELINE (hoisted in T08; padding keeps P/C state off shared lines)
 
 template <typename T, std::size_t N>
 class SPSCRingBuffer {
