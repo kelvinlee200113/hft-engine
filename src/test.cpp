@@ -645,4 +645,33 @@ TEST(FuzzerHarness, UniformBaselineRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);  // never crosses by construction
 }
 
+// --- FuzzerHarness (T19): 4-phase adversarial schedule ----------------------
+
+// (38) Scheduler plumbing: phase weights are configurable at construction.
+// All-random weights must reproduce the T18 uniform behavior (clean run, full
+// op mix), and the same seed + same weights must give a bit-identical run --
+// the block die rolls draw from the single rng stream, so determinism (T20
+// replay contract) has to survive the scheduler.
+TEST(FuzzerHarness, PhaseWeightsAllRandomRunsCleanAndDeterministic) {
+    FuzzerHarness a(42, PhaseWeights{0, 0, 0, 100});
+    const FuzzResult ra = a.run(1'000'000);
+    EXPECT_TRUE(ra.clean) << "invariant '" << ra.failed_invariant
+                          << "' failed at iteration " << ra.fail_iteration
+                          << " (seed " << ra.seed << ")";
+    EXPECT_EQ(ra.iterations, 1'000'000u);
+    EXPECT_GT(ra.adds_ok, 0u);
+    EXPECT_GT(ra.cancels_ok, 0u);
+    EXPECT_GT(ra.dup_rejects, 0u);
+    EXPECT_GT(ra.unknown_rejects, 0u);
+    EXPECT_EQ(ra.crossing_rejects, 0u);
+
+    FuzzerHarness b(42, PhaseWeights{0, 0, 0, 100});
+    const FuzzResult rb = b.run(1'000'000);
+    EXPECT_TRUE(rb.clean);
+    EXPECT_EQ(ra.adds_ok, rb.adds_ok);  // bit-identical replay of the op mix
+    EXPECT_EQ(ra.cancels_ok, rb.cancels_ok);
+    EXPECT_EQ(ra.dup_rejects, rb.dup_rejects);
+    EXPECT_EQ(ra.unknown_rejects, rb.unknown_rejects);
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

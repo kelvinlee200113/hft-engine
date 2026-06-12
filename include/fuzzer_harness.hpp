@@ -14,6 +14,7 @@
 //
 #pragma once
 
+#include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -38,6 +39,19 @@ struct FuzzResult {
     std::uint64_t crossing_rejects;  // book's counter -- must stay 0 (never-cross)
 };
 
+// T19: adversarial 4-phase schedule. Percentages, must sum to 100. Build-out
+// default is all-random (T18 behavior); flips to {20,15,15,50} once all four
+// phases exist. The scheduler is BLOCK-based: an independent per-op draw
+// cannot express stateful programs like "drain the pool, THEN alternate" --
+// a phase needs uninterrupted ownership of consecutive ops so other phases
+// don't undo its progress.
+struct PhaseWeights {
+    int boundary = 0;  // cancel just-added orders (young state)
+    int exhaust  = 0;  // park near POOL_CAPACITY (crowded state)
+    int churn    = 0;  // add/cancel at the best (cache scan-down)
+    int random   = 100;  // T18 uniform mix
+};
+
 class FuzzerHarness {
 public:
     // Full sweep at every op would make the run scan-bound and stop stressing
@@ -53,25 +67,27 @@ public:
     // so the expected outcome (reject, book untouched) is known in advance.
     static constexpr std::uint64_t BAD_INPUT_ONE_IN = 20;
 
-    explicit FuzzerHarness(std::uint64_t seed)
+    // One weighted die roll owns this many consecutive ops (T19 block draw).
+    static constexpr std::uint64_t PHASE_BLOCK_LEN = 1024;
+
+    explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
           rng_(seed),
           book_(std::make_unique<LimitOrderBook>()),
-          live_(POOL_CAPACITY) {}  // pre-sized ONCE; the fuzz loop never allocates
+          live_(POOL_CAPACITY),  // pre-sized ONCE; the fuzz loop never allocates
+          weights_(weights) {
+        assert(weights.boundary + weights.exhaust + weights.churn +
+                   weights.random == 100);
+    }
 
     FuzzResult run(std::uint64_t iters) {
         FuzzResult r{};
         r.clean = true;
         r.seed  = seed_;
         for (std::uint64_t iter = 0; iter < iters; ++iter) {
+            if (iter % PHASE_BLOCK_LEN == 0) phase_ = roll_phase();
             Op op{};  // kind == nullptr -> "skipped" (empty legal price range)
-            // Coin #1: add vs cancel. Forced add when the ledger is empty
-            // (nothing to cancel); forced cancel when it's full (a fresh add
-            // would hit a legitimately dry pool and break "expect true").
-            const bool do_add =
-                live_count_ == 0 ||
-                (live_count_ < POOL_CAPACITY && (rng_() & 1u));
-            const char* bad = do_add ? exec_add(op, r) : exec_cancel(op, r);
+            const char* bad = step(op, r);
             if (bad == nullptr) bad = check_cheap(op);
             if (bad == nullptr && (iter + 1) % INVARIANT_FULL_SWEEP_INTERVAL == 0) {
                 bad = check_full();
@@ -105,7 +121,49 @@ private:
         bool         verify_fields;   // fresh add: node fields must match op
     };
 
+    enum class Phase { Boundary, Exhaust, Churn, Random };
+
     std::uint64_t draw_below(std::uint64_t n) { return rng_() % n; }
+
+    // Weighted die, one roll per block. Cumulative walk over the weights:
+    // d in [0,20) -> boundary, [20,35) -> exhaust, [35,50) -> churn,
+    // [50,100) -> random (at the default 20/15/15/50). Draws from the same
+    // single rng stream as everything else -- determinism contract.
+    Phase roll_phase() {
+        std::uint64_t d = draw_below(100);
+        if (d < static_cast<std::uint64_t>(weights_.boundary)) {
+            return Phase::Boundary;
+        }
+        d -= static_cast<std::uint64_t>(weights_.boundary);
+        if (d < static_cast<std::uint64_t>(weights_.exhaust)) {
+            return Phase::Exhaust;
+        }
+        d -= static_cast<std::uint64_t>(weights_.exhaust);
+        if (d < static_cast<std::uint64_t>(weights_.churn)) {
+            return Phase::Churn;
+        }
+        return Phase::Random;
+    }
+
+    // One op of whatever phase owns the current block.
+    const char* step(Op& op, FuzzResult& r) {
+        switch (phase_) {
+            // Boundary / Exhaust / Churn land one commit at a time (T19 is
+            // built phase-by-phase for bisectability).
+            default:
+                return step_random(op, r);
+        }
+    }
+
+    // The T18 uniform mix, unchanged. Coin: add vs cancel. Forced add when
+    // the ledger is empty (nothing to cancel); forced cancel when it's full
+    // (a fresh add would hit a legitimately dry pool and break "expect true").
+    const char* step_random(Op& op, FuzzResult& r) {
+        const bool do_add =
+            live_count_ == 0 ||
+            (live_count_ < POOL_CAPACITY && (rng_() & 1u));
+        return do_add ? exec_add(op, r) : exec_cancel(op, r);
+    }
 
     const char* exec_add(Op& op, FuzzResult& r) {
         LimitOrderBook& book = *book_;
@@ -318,4 +376,6 @@ private:
     std::vector<OrderId>            live_;  // swap-and-pop ledger of live ids
     std::size_t                     live_count_ = 0;
     OrderId                         next_id_    = 1;  // ids >= next_id_ never issued
+    PhaseWeights                    weights_;
+    Phase                           phase_ = Phase::Random;  // re-rolled per block
 };
