@@ -3,7 +3,8 @@ build/
 build-tsan/
 
 # Benchmark and runtime outputs
-bench_results.md
+# (bench_results.md is NOT ignored: it's a committed deliverable -- T12 ladder
+# decision + T25/T26 relative results live there and README links to it.)
 *.prof
 *.profraw
 *.profdata

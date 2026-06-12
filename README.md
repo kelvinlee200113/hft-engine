@@ -34,7 +34,13 @@ Three threads connected by lock-free single-producer/single-consumer (SPSC) ring
 |---|---|
 | ✅ | SPSC ring — built, optimized, unit + 1P/1C stress tests, ThreadSanitizer-clean |
 | ✅ | CMake + GoogleTest / Google Benchmark toolchain |
-| 🔜 | Limit order book, simulator, logger, fuzzer, benchmarks |
+| ✅ | Limit order book — add/cancel, cached best bid/ask, crossing rejection; zero heap allocation on the hot path (inspection note in `bench_results.md`) |
+| 🔜 | Simulator, logger, fuzzer, benchmarks |
+
+The deterministic fuzz run length is **100M operations**, chosen by a pre-committed
+wall-clock ladder: a measured 1M-op add/cancel churn ran at ~14 ns/op on the build VM,
+extrapolating 100M ops to seconds-to-minutes, far under the 8-hour ladder threshold
+(details in `bench_results.md`).
 
 ## Build
 
