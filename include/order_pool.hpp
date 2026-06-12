@@ -10,10 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// Domain primitives. Defined here for now; can hoist to a shared types.hpp when
-// T09 (OrderIndex) / T10 (LOB) need them. Cheap, localized move when the time
-// comes -- deferred until there's a second user.
-using OrderId = std::uint64_t;
+#include "types.hpp"  // OrderId (hoisted in T09 when OrderIndex became user #2)
 
 enum class Side : std::uint8_t { Bid, Ask };
 

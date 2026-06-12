@@ -3,6 +3,7 @@
 // Ported from the Day-1 hand-rolled CHECK-macro tests (spsc_unit_test.cpp) and
 // the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
+#include "order_index.hpp"
 #include "order_pool.hpp"
 #include "price_level.hpp"
 #include "spsc_ring.hpp"
@@ -294,5 +295,164 @@ TEST(PriceLevel, RemovingAllNodesEmptiesLevelAndItStaysUsable) {
 // Compile-time facts, so static_assert, not EXPECT.
 static_assert(alignof(PriceLevel) == 128, "PriceLevel must start on a cache line");
 static_assert(sizeof(PriceLevel) % 128 == 0, "PriceLevel must fill whole cache lines");
+
+// --- OrderIndex (T09): id -> OrderNode* in O(1) ------------------------------
+
+// (18) Tracer: one insert round-trips through find and yields the same handle.
+// Capacity 16 (power of two) -- tests use a deliberately small table so later
+// cases can force collision clusters; production will use POOL_CAPACITY * 2.
+TEST(OrderIndex, InsertOneAndFindReturnsSameHandle) {
+    OrderIndex<16> idx;
+    OrderNode node{};  // the index stores the pointer; node contents don't matter
+    EXPECT_TRUE(idx.insert(42, &node));
+    auto found = idx.find(42);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(*found, &node);
+}
+
+// (19) Pin: probing an id that was never inserted ends at an Empty slot.
+TEST(OrderIndex, FindMissingIdReturnsNullopt) {
+    OrderIndex<16> idx;
+    OrderNode node{};
+    ASSERT_TRUE(idx.insert(42, &node));
+    EXPECT_FALSE(idx.find(43).has_value());  // miss with the table non-empty
+}
+
+// (20) Pin: duplicate insert is rejected and the original entry is untouched.
+TEST(OrderIndex, DuplicateInsertReturnsFalseAndKeepsOriginal) {
+    OrderIndex<16> idx;
+    OrderNode a{};
+    OrderNode b{};
+    ASSERT_TRUE(idx.insert(42, &a));
+    EXPECT_FALSE(idx.insert(42, &b));
+    auto found = idx.find(42);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(*found, &a);  // still the FIRST handle, not &b
+}
+
+// (21) erase: missing id -> false; present id -> true and find stops seeing it.
+TEST(OrderIndex, EraseRemovesEntryAndRejectsMissingId) {
+    OrderIndex<16> idx;
+    OrderNode node{};
+    EXPECT_FALSE(idx.erase(42));  // nothing inserted yet
+    ASSERT_TRUE(idx.insert(42, &node));
+    EXPECT_TRUE(idx.erase(42));
+    EXPECT_FALSE(idx.find(42).has_value());
+    EXPECT_FALSE(idx.erase(42));  // second erase: already gone
+}
+
+// --- OrderIndex backward-shift: the tests T09 exists for ---------------------
+
+// Test-side copy of the committed hash (spec: splitmix64, never std::hash).
+// Mining colliding ids requires computing homes outside the class.
+namespace {
+constexpr std::uint64_t test_splitmix64(std::uint64_t x) {
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+// First `count` ids whose home slot (in a `Cap`-slot table) equals `slot`.
+template <std::size_t Cap>
+std::vector<OrderId> ids_with_home(std::size_t slot, std::size_t count) {
+    std::vector<OrderId> ids;
+    for (OrderId id = 1; ids.size() < count; ++id) {
+        if ((test_splitmix64(id) & (Cap - 1)) == slot) ids.push_back(id);
+    }
+    return ids;
+}
+}  // namespace
+
+// (22) Erase one member of a collision cluster -- head, middle, tail in turn --
+// and every survivor must still resolve. This is the find(C)-after-erase(B)
+// failure from the whiteboard: a naive "mark Empty" erase fails this test.
+TEST(OrderIndex, EraseInsideCollisionClusterKeepsSurvivorsFindable) {
+    const auto ids = ids_with_home<16>(/*slot=*/5, /*count=*/4);
+    OrderNode nodes[4];
+    for (std::size_t victim = 0; victim < 4; ++victim) {  // head, mid, mid, tail
+        OrderIndex<16> idx;
+        for (std::size_t k = 0; k < 4; ++k) {
+            ASSERT_TRUE(idx.insert(ids[k], &nodes[k]));  // one contiguous run
+        }
+        ASSERT_TRUE(idx.erase(ids[victim]));
+        EXPECT_FALSE(idx.find(ids[victim]).has_value());
+        for (std::size_t k = 0; k < 4; ++k) {
+            if (k == victim) continue;
+            auto found = idx.find(ids[k]);
+            ASSERT_TRUE(found.has_value()) << "survivor id " << ids[k]
+                                           << " lost after erasing #" << victim;
+            EXPECT_EQ(*found, &nodes[k]);
+        }
+    }
+}
+
+// (23) Same cluster discipline across the MASK -> 0 wrap: home at slot 14 in a
+// 16-slot table, four members -> the run occupies 14, 15, 0, 1. Erasing the
+// pre-wrap head forces can_fill's wrapped branch (hole > k).
+TEST(OrderIndex, EraseClusterAcrossWrapBoundary) {
+    const auto ids = ids_with_home<16>(/*slot=*/14, /*count=*/4);
+    OrderNode nodes[4];
+    for (std::size_t victim = 0; victim < 4; ++victim) {
+        OrderIndex<16> idx;
+        for (std::size_t k = 0; k < 4; ++k) {
+            ASSERT_TRUE(idx.insert(ids[k], &nodes[k]));
+        }
+        ASSERT_TRUE(idx.erase(ids[victim]));
+        for (std::size_t k = 0; k < 4; ++k) {
+            if (k == victim) continue;
+            auto found = idx.find(ids[k]);
+            ASSERT_TRUE(found.has_value()) << "wrap survivor id " << ids[k]
+                                           << " lost after erasing #" << victim;
+            EXPECT_EQ(*found, &nodes[k]);
+        }
+    }
+}
+
+// (24) Defensive bound: a deliberately overfilled table (load 1.0 -- unreachable
+// in production where capacity = 2 * POOL_CAPACITY) refuses further inserts
+// instead of looping. Exercises the step-cap seatbelt in insert.
+TEST(OrderIndex, InsertPastCapacityReturnsFalse) {
+    OrderIndex<16> idx;
+    OrderNode node{};
+    for (OrderId id = 1; id <= 16; ++id) {
+        ASSERT_TRUE(idx.insert(id, &node)) << "id " << id;
+    }
+    EXPECT_EQ(idx.active_count(), 16u);
+    EXPECT_FALSE(idx.insert(999, &node));  // full: seatbelt, not a hang
+    EXPECT_TRUE(idx.find(8).has_value());  // full-table find also terminates
+}
+
+// (25) Sustained churn, 10x capacity: the tombstone-design killer. A two-state
+// table with backward-shift must keep terminating and resolving forever; a
+// tombstone table would lose its last Empty here and degrade/hang. Window of
+// 32 live ids (load 0.5) sliding through 640 insert+erase pairs on a 64-slot
+// table; every live id must resolve, every dead id must miss, and no probe
+// may exceed 32 (spec bound, re-asserted by fuzzer invariant vii in T18).
+TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
+    constexpr std::size_t kCap    = 64;
+    constexpr std::size_t kLive   = 32;   // load factor 0.5, as in production
+    constexpr std::size_t kChurns = 10 * kCap;
+    OrderIndex<kCap> idx;
+    OrderNode node{};
+    std::size_t max_probe = 0;
+
+    for (OrderId id = 1; id <= kLive; ++id) {
+        ASSERT_TRUE(idx.insert(id, &node));
+    }
+    // Slide the live window: erase the oldest id, insert the next fresh one.
+    for (OrderId fresh = kLive + 1; fresh <= kLive + kChurns; ++fresh) {
+        const OrderId oldest = fresh - kLive;
+        ASSERT_TRUE(idx.erase(oldest)) << "erase " << oldest;
+        ASSERT_TRUE(idx.insert(fresh, &node)) << "insert " << fresh;
+        ASSERT_EQ(idx.active_count(), kLive);
+        EXPECT_FALSE(idx.find(oldest).has_value());
+        for (OrderId live = oldest + 1; live <= fresh; ++live) {
+            ASSERT_TRUE(idx.find(live).has_value()) << "live id " << live
+                                                    << " lost at churn " << fresh;
+            max_probe = std::max(max_probe, idx.probe_length(live));
+        }
+    }
+    EXPECT_LE(max_probe, 32u) << "probe clustering exceeded spec bound";
+}
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
