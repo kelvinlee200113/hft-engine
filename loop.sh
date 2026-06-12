@@ -11,7 +11,7 @@ rsync -aq --exclude .git --exclude "build*" \
 # Build must SUCCEED before tests run -- otherwise a broken build silently
 # re-runs the previous (stale) binary and the result lies about the new code.
 ssh hft "cd ~/hft-engine-mvp \
-         && { cmake --build build -j 2>&1 | grep -E 'error|warning:' ; \
-              test \${PIPESTATUS[0]} -eq 0 ; } \
-         && ./build/hft_test --gtest_filter='${FILTER}' \
-         || { echo 'BUILD FAILED -- tests not run'; exit 1; }"
+         && { { cmake --build build -j 2>&1 | grep -E 'error|warning:' ; \
+                test \${PIPESTATUS[0]} -eq 0 ; } \
+              || { echo 'BUILD FAILED -- tests not run'; exit 1; } ; } \
+         && ./build/hft_test --gtest_filter='${FILTER}'"
