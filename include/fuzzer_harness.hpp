@@ -14,6 +14,7 @@
 //
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -54,13 +55,25 @@ struct PhaseWeights {
 
 class FuzzerHarness {
 public:
-    // Full sweep at every op would make the run scan-bound and stop stressing
-    // the hot path (T18 spec note) -- the 1024 cadence is load-bearing.
-    static constexpr std::uint64_t INVARIANT_FULL_SWEEP_INTERVAL = 1024;
+    // Full-sweep FLOOR cadence. A sweep costs O(live orders) -- it re-walks
+    // every node ((i), (vi)) -- so a fixed interval drowns the fuzzer once the
+    // book is crowded (62k live made each sweep ~2M node visits; the isolated
+    // exhaustion run took 107s). T19: sweep every max(FLOOR, live_count_) ops
+    // instead -- audit period tracks audit cost, so audit overhead is a
+    // constant fraction of total work (amortized O(1) per op) in every
+    // regime. Small books keep the T18 cadence. Deterministic: the interval
+    // is a function of book state only, no extra rng draws.
+    static constexpr std::uint64_t INVARIANT_FULL_SWEEP_FLOOR = 1024;
 
-    // Probe-length tripwire (invariant vii): load <= 0.5 makes expected probes
-    // ~1.5; 32 is a structural alarm ~20x above normal, not a tight bound.
-    static constexpr std::size_t PROBE_LIMIT = 32;
+    // Probe-length tripwire (invariant vii). Calibrated against the MAX, not
+    // the mean: the mean probe at load 0.5 is ~1.5, but (vii) samples chains
+    // millions of times over a ~60k-entry table, so it observes the longest
+    // chain -- which grows ~log n while the mean stays put. Measured healthy
+    // max at 95% pool occupancy (T19 exhaustion regime): 37. The original 32
+    // sat BELOW that and false-alarmed on a healthy book. 64 ~= 1.7x healthy
+    // max; a real pathology (identity hash, cluster runaway) probes in the
+    // hundreds, so the alarm still has an order of magnitude of signal.
+    static constexpr std::size_t PROBE_LIMIT = 64;
 
     // Deliberate-bad-input rate: 1-in-20 (~5%) of adds re-use a live id and
     // 1-in-20 of cancels use a never-issued id. Bad input is fed DELIBERATELY
@@ -73,6 +86,11 @@ public:
     // Boundary phase: standing population target AND the "recent" horizon --
     // cancels victim only the last BOUNDARY_WINDOW slots of the ledger.
     static constexpr std::size_t BOUNDARY_WINDOW = 64;
+
+    // Exhaustion phase parks the pool here: within 5% of POOL_CAPACITY (spec),
+    // deliberately UNDER the forced-cancel ceiling so the phase's own else-
+    // branch does the cancelling, not the global guard.
+    static constexpr std::size_t EXHAUST_TARGET = POOL_CAPACITY * 95 / 100;
 
     explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
@@ -93,8 +111,13 @@ public:
             Op op{};  // kind == nullptr -> "skipped" (empty legal price range)
             const char* bad = step(op, r);
             if (bad == nullptr) bad = check_cheap(op);
-            if (bad == nullptr && (iter + 1) % INVARIANT_FULL_SWEEP_INTERVAL == 0) {
-                bad = check_full();
+            ++ops_since_sweep_;
+            if (bad == nullptr &&
+                ops_since_sweep_ >=
+                    std::max<std::uint64_t>(INVARIANT_FULL_SWEEP_FLOOR,
+                                            live_count_)) {
+                bad             = check_full();
+                ops_since_sweep_ = 0;
             }
             r.iterations = iter + 1;
             if (bad != nullptr) {
@@ -154,11 +177,26 @@ private:
         switch (phase_) {
             case Phase::Boundary:
                 return step_boundary(op, r);
-            // Exhaust / Churn land one commit at a time (T19 is built
-            // phase-by-phase for bisectability).
+            case Phase::Exhaust:
+                return step_exhaust(op, r);
+            // Churn lands in the next commit (T19 is built phase-by-phase
+            // for bisectability).
             default:
                 return step_random(op, r);
         }
+    }
+
+    // Exhaustion phase (T19): stateless oscillator -- live_count_ IS the
+    // state. Below TARGET it climbs (adds); the op that touches TARGET flips
+    // the condition and cancels, dropping to TARGET-1, so the threshold
+    // alternates add/cancel with no coin and no mode flag. Near-full pool =
+    // free list nearly dry (LIFO recycles the same few nodes) and the index
+    // at its highest load factor. Pure phase: no bad-input injection.
+    const char* step_exhaust(Op& op, FuzzResult& r) {
+        if (live_count_ < EXHAUST_TARGET) {
+            return exec_add(op, r, /*inject_bad=*/false);
+        }
+        return exec_cancel_at(op, r, draw_below(live_count_));
     }
 
     // Boundary phase (T19): build the ledger to BOUNDARY_WINDOW, then bounce
@@ -305,7 +343,7 @@ private:
                 }
                 // (vii) probe tripwire on the id we know is present.
                 if (book.debug_probe_length(op.id) > PROBE_LIMIT) {
-                    return "(vii) probe length > 32 on touched id";
+                    return "(vii) probe length > PROBE_LIMIT on touched id";
                 }
             } else if (found.has_value()) {
                 return "(ii') cancelled/unknown id still resolves";
@@ -319,7 +357,7 @@ private:
                 return "(ii') sampled live id does not resolve";
             }
             if (book.debug_probe_length(sample) > PROBE_LIMIT) {
-                return "(vii) probe length > 32 on sampled id";
+                return "(vii) probe length > PROBE_LIMIT on sampled id";
             }
         }
         return nullptr;
@@ -409,4 +447,5 @@ private:
     OrderId                         next_id_    = 1;  // ids >= next_id_ never issued
     PhaseWeights                    weights_;
     Phase                           phase_ = Phase::Random;  // re-rolled per block
+    std::uint64_t                   ops_since_sweep_ = 0;
 };

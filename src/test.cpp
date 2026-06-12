@@ -429,7 +429,8 @@ TEST(OrderIndex, InsertPastCapacityReturnsFalse) {
 // tombstone table would lose its last Empty here and degrade/hang. Window of
 // 32 live ids (load 0.5) sliding through 640 insert+erase pairs on a 64-slot
 // table; every live id must resolve, every dead id must miss, and no probe
-// may exceed 32 (spec bound, re-asserted by fuzzer invariant vii in T18).
+// may exceed 32 (this small table's own bound; the fuzzer's invariant vii
+// tripwire is 64 at production scale -- recalibrated in T19).
 TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
     constexpr std::size_t kCap    = 64;
     constexpr std::size_t kLive   = 32;   // load factor 0.5, as in production
@@ -691,6 +692,26 @@ TEST(FuzzerHarness, BoundaryPhaseIsolatedRunsCleanFor1MOps) {
     EXPECT_GT(r.cancels_ok, 0u);
     EXPECT_EQ(r.dup_rejects, 0u);      // pure phase: no injected bad input
     EXPECT_EQ(r.unknown_rejects, 0u);  // pure phase: no injected bad input
+    EXPECT_EQ(r.crossing_rejects, 0u);
+}
+
+// (40) Pool-exhaustion phase isolated: climb to EXHAUST_TARGET (95% of
+// POOL_CAPACITY), then the threshold itself oscillates add/cancel -- the
+// free-list head is hammered while nearly dry, and the index runs at its
+// highest load factor (longest probes, longest backward-shift clusters).
+// cancels_ok is the regime proof: this phase only ever cancels at/above
+// TARGET, so a large cancel count means the run climbed there AND stayed.
+TEST(FuzzerHarness, ExhaustPhaseIsolatedRunsCleanFor1MOps) {
+    FuzzerHarness fuzz(42, PhaseWeights{0, 100, 0, 0});
+    const FuzzResult r = fuzz.run(1'000'000);
+    EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
+                         << "' failed at iteration " << r.fail_iteration
+                         << " (seed " << r.seed << ")";
+    EXPECT_EQ(r.iterations, 1'000'000u);
+    EXPECT_GT(r.adds_ok, 0u);
+    EXPECT_GT(r.cancels_ok, 100'000u);  // reached the crowded regime + stayed
+    EXPECT_EQ(r.dup_rejects, 0u);       // pure phase: no injected bad input
+    EXPECT_EQ(r.unknown_rejects, 0u);   // pure phase: no injected bad input
     EXPECT_EQ(r.crossing_rejects, 0u);
 }
 
