@@ -70,6 +70,10 @@ public:
     // One weighted die roll owns this many consecutive ops (T19 block draw).
     static constexpr std::uint64_t PHASE_BLOCK_LEN = 1024;
 
+    // Boundary phase: standing population target AND the "recent" horizon --
+    // cancels victim only the last BOUNDARY_WINDOW slots of the ledger.
+    static constexpr std::size_t BOUNDARY_WINDOW = 64;
+
     explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
           rng_(seed),
@@ -148,11 +152,30 @@ private:
     // One op of whatever phase owns the current block.
     const char* step(Op& op, FuzzResult& r) {
         switch (phase_) {
-            // Boundary / Exhaust / Churn land one commit at a time (T19 is
-            // built phase-by-phase for bisectability).
+            case Phase::Boundary:
+                return step_boundary(op, r);
+            // Exhaust / Churn land one commit at a time (T19 is built
+            // phase-by-phase for bisectability).
             default:
                 return step_random(op, r);
         }
+    }
+
+    // Boundary phase (T19): build the ledger to BOUNDARY_WINDOW, then bounce
+    // off it -- every cancel victims an id added within the last ~W ops, so
+    // the book is hammered on YOUNG state (fresh hash cluster erases, unlink
+    // of just-linked nodes, LIFO pool recycling). The tail window stays fresh
+    // by construction: appends write at live_count_, and swap-and-pop only
+    // ever moves the tail element, itself a recent add. Pure phase: no
+    // bad-input injection (that belongs to the random phase).
+    const char* step_boundary(Op& op, FuzzResult& r) {
+        if (live_count_ < BOUNDARY_WINDOW) {
+            return exec_add(op, r, /*inject_bad=*/false);
+        }
+        // count >= W here, so the window subtraction cannot underflow; at
+        // POOL_CAPACITY this branch is the forced cancel.
+        const std::size_t pick = live_count_ - 1 - draw_below(BOUNDARY_WINDOW);
+        return exec_cancel_at(op, r, pick);
     }
 
     // The T18 uniform mix, unchanged. Coin: add vs cancel. Forced add when
@@ -165,7 +188,7 @@ private:
         return do_add ? exec_add(op, r) : exec_cancel(op, r);
     }
 
-    const char* exec_add(Op& op, FuzzResult& r) {
+    const char* exec_add(Op& op, FuzzResult& r, bool inject_bad = true) {
         LimitOrderBook& book = *book_;
         const Side side = (rng_() & 1u) ? Side::Bid : Side::Ask;
         // Legal = the crossing check cannot fire. Sentinels widen these to the
@@ -178,7 +201,8 @@ private:
                                 static_cast<std::uint64_t>(hi - lo + 1)));
         const auto qty = static_cast<std::int32_t>(
             1 + draw_below(LimitOrderBook::QTY_MAX));
-        const bool dup = live_count_ > 0 && draw_below(BAD_INPUT_ONE_IN) == 0;
+        const bool dup =
+            inject_bad && live_count_ > 0 && draw_below(BAD_INPUT_ONE_IN) == 0;
         if (dup) {
             const OrderId id = live_[draw_below(live_count_)];
             op = Op{"dup-add", side, px, qty, id, true, true, true, false};
@@ -211,8 +235,15 @@ private:
             ++r.unknown_rejects;
             return nullptr;
         }
-        const std::size_t pick = draw_below(live_count_);
-        const OrderId     id   = live_[pick];
+        return exec_cancel_at(op, r, draw_below(live_count_));
+    }
+
+    // Cancel the live id at a caller-chosen ledger slot. The directed phases
+    // pick their own victims (e.g. boundary's tail window); the random phase
+    // picks uniformly above.
+    const char* exec_cancel_at(Op& op, FuzzResult& r, std::size_t pick) {
+        LimitOrderBook& book = *book_;
+        const OrderId   id   = live_[pick];
         // Capture the node's level BEFORE the cancel destroys it -- (i') needs
         // to know which level to re-sum afterwards.
         const auto found = book.debug_find(id);

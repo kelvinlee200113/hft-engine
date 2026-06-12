@@ -674,4 +674,24 @@ TEST(FuzzerHarness, PhaseWeightsAllRandomRunsCleanAndDeterministic) {
     EXPECT_EQ(ra.unknown_rejects, rb.unknown_rejects);
 }
 
+// (39) Boundary phase isolated: 1M ops of build-to-W-then-bounce, cancelling
+// only ids added within the last ~W ops (the tail window of the ledger).
+// Targets young state: backward-shift erase in a fresh hash cluster, unlink
+// of a just-linked node, LIFO pool recycling. The phase is PURE -- deliberate
+// bad input belongs to the random phase only -- so both reject counters must
+// be exactly zero, and adds/cancels must both have run.
+TEST(FuzzerHarness, BoundaryPhaseIsolatedRunsCleanFor1MOps) {
+    FuzzerHarness fuzz(42, PhaseWeights{100, 0, 0, 0});
+    const FuzzResult r = fuzz.run(1'000'000);
+    EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
+                         << "' failed at iteration " << r.fail_iteration
+                         << " (seed " << r.seed << ")";
+    EXPECT_EQ(r.iterations, 1'000'000u);
+    EXPECT_GT(r.adds_ok, 0u);
+    EXPECT_GT(r.cancels_ok, 0u);
+    EXPECT_EQ(r.dup_rejects, 0u);      // pure phase: no injected bad input
+    EXPECT_EQ(r.unknown_rejects, 0u);  // pure phase: no injected bad input
+    EXPECT_EQ(r.crossing_rejects, 0u);
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
