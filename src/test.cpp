@@ -631,9 +631,11 @@ TEST(LimitOrderBook, RejectLeavesBookUntouched) {
 // rejects. The book's crossing counter must stay 0: the fuzzer never crosses
 // by construction, so a single crossing reject means the price-range logic
 // is wrong (the freebie invariant -- the crossing branch is owned by unit
-// tests (33)-(36), not the fuzzer).
+// tests (33)-(36), not the fuzzer). Weights pinned to all-random explicitly:
+// since T19 the default construction is the adversarial mix, and this test's
+// job is the UNIFORM baseline.
 TEST(FuzzerHarness, UniformBaselineRunsCleanFor1MOps) {
-    FuzzerHarness fuzz(42);
+    FuzzerHarness fuzz(42, PhaseWeights{0, 0, 0, 100});
     const FuzzResult r = fuzz.run(1'000'000);
     EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
                          << "' failed at iteration " << r.fail_iteration
@@ -713,6 +715,43 @@ TEST(FuzzerHarness, ExhaustPhaseIsolatedRunsCleanFor1MOps) {
     EXPECT_EQ(r.dup_rejects, 0u);       // pure phase: no injected bad input
     EXPECT_EQ(r.unknown_rejects, 0u);   // pure phase: no injected bad input
     EXPECT_EQ(r.crossing_rejects, 0u);
+}
+
+// (41) Best-churn phase isolated: build a 64-id base book, then add/cancel
+// pairs at best_bid+1 / best_ask-1 -- every pair sets a new best and then
+// kills it, forcing the cache scan-down path; when the spread is too tight
+// (best_bid+1 == best_ask) the op must SKIP, so the crossing counter staying
+// 0 proves the guard. Pure phase: reject counters must be 0.
+TEST(FuzzerHarness, ChurnPhaseIsolatedRunsCleanFor1MOps) {
+    FuzzerHarness fuzz(42, PhaseWeights{0, 0, 100, 0});
+    const FuzzResult r = fuzz.run(1'000'000);
+    EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
+                         << "' failed at iteration " << r.fail_iteration
+                         << " (seed " << r.seed << ")";
+    EXPECT_EQ(r.iterations, 1'000'000u);
+    EXPECT_GT(r.adds_ok, 0u);
+    EXPECT_GT(r.cancels_ok, 0u);
+    EXPECT_EQ(r.dup_rejects, 0u);      // pure phase: no injected bad input
+    EXPECT_EQ(r.unknown_rejects, 0u);  // pure phase: no injected bad input
+    EXPECT_EQ(r.crossing_rejects, 0u);  // tight-spread ops skip, never cross
+}
+
+// (42) The full adversarial schedule (default 20/15/15/50 mix): all four
+// phases interleaved block-by-block for 1M ops, every invariant on. The
+// bad-input rejects prove the random phase ran; dup/unknown stay confined
+// to it by design.
+TEST(FuzzerHarness, DefaultAdversarialMixRunsCleanFor1MOps) {
+    FuzzerHarness fuzz(42);  // default-constructed = the spec mix
+    const FuzzResult r = fuzz.run(1'000'000);
+    EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
+                         << "' failed at iteration " << r.fail_iteration
+                         << " (seed " << r.seed << ")";
+    EXPECT_EQ(r.iterations, 1'000'000u);
+    EXPECT_GT(r.adds_ok, 0u);
+    EXPECT_GT(r.cancels_ok, 0u);
+    EXPECT_GT(r.dup_rejects, 0u);      // random phase present and injecting
+    EXPECT_GT(r.unknown_rejects, 0u);
+    EXPECT_EQ(r.crossing_rejects, 0u);  // no phase ever crosses
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

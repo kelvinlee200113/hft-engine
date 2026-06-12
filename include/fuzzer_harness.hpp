@@ -40,17 +40,16 @@ struct FuzzResult {
     std::uint64_t crossing_rejects;  // book's counter -- must stay 0 (never-cross)
 };
 
-// T19: adversarial 4-phase schedule. Percentages, must sum to 100. Build-out
-// default is all-random (T18 behavior); flips to {20,15,15,50} once all four
-// phases exist. The scheduler is BLOCK-based: an independent per-op draw
+// T19: adversarial 4-phase schedule. Percentages, must sum to 100; defaults
+// are the spec mix. The scheduler is BLOCK-based: an independent per-op draw
 // cannot express stateful programs like "drain the pool, THEN alternate" --
 // a phase needs uninterrupted ownership of consecutive ops so other phases
 // don't undo its progress.
 struct PhaseWeights {
-    int boundary = 0;  // cancel just-added orders (young state)
-    int exhaust  = 0;  // park near POOL_CAPACITY (crowded state)
-    int churn    = 0;  // add/cancel at the best (cache scan-down)
-    int random   = 100;  // T18 uniform mix
+    int boundary = 20;  // cancel just-added orders (young state)
+    int exhaust  = 15;  // park near POOL_CAPACITY (crowded state)
+    int churn    = 15;  // add/cancel at the best (cache scan-down)
+    int random   = 50;  // T18 uniform mix (carries the bad-input injection)
 };
 
 class FuzzerHarness {
@@ -92,6 +91,10 @@ public:
     // branch does the cancelling, not the global guard.
     static constexpr std::size_t EXHAUST_TARGET = POOL_CAPACITY * 95 / 100;
 
+    // Churn phase: standing book built before pairing starts, so cancelling
+    // the freshly-installed best has a real previous best to scan down to.
+    static constexpr std::size_t CHURN_BASE = 64;
+
     explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
           rng_(seed),
@@ -107,7 +110,10 @@ public:
         r.clean = true;
         r.seed  = seed_;
         for (std::uint64_t iter = 0; iter < iters; ++iter) {
-            if (iter % PHASE_BLOCK_LEN == 0) phase_ = roll_phase();
+            if (iter % PHASE_BLOCK_LEN == 0) {
+                phase_             = roll_phase();
+                churn_cancel_next_ = false;  // pairs don't span blocks
+            }
             Op op{};  // kind == nullptr -> "skipped" (empty legal price range)
             const char* bad = step(op, r);
             if (bad == nullptr) bad = check_cheap(op);
@@ -179,11 +185,52 @@ private:
                 return step_boundary(op, r);
             case Phase::Exhaust:
                 return step_exhaust(op, r);
-            // Churn lands in the next commit (T19 is built phase-by-phase
-            // for bisectability).
+            case Phase::Churn:
+                return step_churn(op, r);
             default:
                 return step_random(op, r);
         }
+    }
+
+    // Best-churn phase (T19): add at best_bid+1 / best_ask-1, then cancel
+    // that same id on the next op -- every pair installs a new best and
+    // immediately kills it, hammering the cache update and the scan-down
+    // path. The pair's victim needs no search: a fresh add always sits at
+    // the ledger tail. A 64-id base book is built first so the scan-down
+    // has a real previous best to land on; when the spread is too tight
+    // (best_bid+1 == best_ask) the op skips rather than cross. Pure phase.
+    const char* step_churn(Op& op, FuzzResult& r) {
+        LimitOrderBook& book = *book_;
+        if (churn_cancel_next_) {  // second half of a pair: kill our add
+            churn_cancel_next_ = false;
+            return exec_cancel_at(op, r, live_count_ - 1);
+        }
+        if (live_count_ < CHURN_BASE) {  // standing book to scan down to
+            return exec_add(op, r, /*inject_bad=*/false);
+        }
+        if (live_count_ == POOL_CAPACITY) {  // forced cancel: pool full
+            return exec_cancel_at(op, r, draw_below(live_count_));
+        }
+        const Side side = (rng_() & 1u) ? Side::Bid : Side::Ask;
+        int px;
+        // Tight spread (best_bid+1 == best_ask) blocks the pair-add, and the
+        // book here is otherwise static -- skipping would stall the phase for
+        // the rest of the run. Relief valve: cancel a random victim instead;
+        // if it rested at a best, the spread reopens.
+        if (side == Side::Bid) {
+            px = book.best_bid_cached() + 1;  // NO_BID=-1 widens to px 0
+            if (px >= book.best_ask_cached()) {
+                return exec_cancel_at(op, r, draw_below(live_count_));
+            }
+        } else {
+            px = book.best_ask_cached() - 1;  // NO_ASK=1024 widens to px 1023
+            if (px <= book.best_bid_cached()) {
+                return exec_cancel_at(op, r, draw_below(live_count_));
+            }
+        }
+        const char* bad = exec_add_at(op, r, side, px, /*inject_bad=*/false);
+        if (bad == nullptr) churn_cancel_next_ = true;
+        return bad;
     }
 
     // Exhaustion phase (T19): stateless oscillator -- live_count_ IS the
@@ -237,6 +284,15 @@ private:
         if (lo > hi) return nullptr;  // empty range (e.g. ask resting at 0): skip op
         const int px = lo + static_cast<int>(draw_below(
                                 static_cast<std::uint64_t>(hi - lo + 1)));
+        return exec_add_at(op, r, side, px, inject_bad);
+    }
+
+    // Add at a caller-chosen side/price (must be non-crossing -- callers own
+    // the guard). The churn phase aims at best+-1; the random/build paths
+    // draw a price above and delegate here.
+    const char* exec_add_at(Op& op, FuzzResult& r, Side side, int px,
+                            bool inject_bad) {
+        LimitOrderBook& book = *book_;
         const auto qty = static_cast<std::int32_t>(
             1 + draw_below(LimitOrderBook::QTY_MAX));
         const bool dup =
@@ -448,4 +504,5 @@ private:
     PhaseWeights                    weights_;
     Phase                           phase_ = Phase::Random;  // re-rolled per block
     std::uint64_t                   ops_since_sweep_ = 0;
+    bool                            churn_cancel_next_ = false;
 };
