@@ -147,6 +147,20 @@ public:
 
     std::size_t active_count() const { return active_count_; }
 
+    // Full-sweep oracle (T18 invariant vi): visit every Occupied slot until
+    // the visitor returns false. Returns true iff every visitor call did.
+    // O(Capacity) -- full-sweep cadence only, never per-op.
+    template <class Fn>
+    bool for_each_live(Fn&& fn) const {
+        for (std::size_t i = 0; i < Capacity; ++i) {
+            const Slot& slot = slots_[i];
+            if (slot.state == SlotState::Occupied && !fn(slot.id, slot.handle)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Introspection for tests + the T18 fuzzer probe-length invariant: how
     // many slots a find(id) inspects (1 = sitting at home). Capacity if absent.
     std::size_t probe_length(OrderId id) const {

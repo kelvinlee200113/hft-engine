@@ -1,0 +1,321 @@
+// hft-engine-mvp — FuzzerHarness (T18)
+//
+// Seeded, deterministic, single-threaded property fuzzer for LimitOrderBook.
+// Uniform-random add/cancel mix that never crosses by construction (prices are
+// drawn inside the spread via best_*_cached()). Checks cheap invariants every
+// op and full-sweep invariants every INVARIANT_FULL_SWEEP_INTERVAL ops.
+// NOT hot-path code: the book it hammers is hot; the driver is not.
+//
+// Determinism contract (T20 replay depends on it): every random decision is a
+// raw rng_() draw reduced by modulo -- std::uniform_int_distribution is NOT
+// used because the standard pins the mt19937_64 stream but leaves the
+// distribution's mapping implementation-defined. Modulo bias is irrelevant
+// for fuzzing. Same seed => bit-identical run, any stdlib.
+//
+#pragma once
+
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <random>
+#include <vector>
+
+#include "limit_order_book.hpp"
+
+// Everything a caller (gtest, hft_fuzz main, T20 replay) needs to judge a run.
+// failed_invariant is a string literal -- no allocation on the failure path.
+struct FuzzResult {
+    bool          clean;             // true iff every invariant held
+    std::uint64_t seed;              // echo: reproduce with this
+    std::uint64_t iterations;        // ops actually executed
+    std::uint64_t fail_iteration;    // valid only when !clean
+    const char*   failed_invariant;  // nullptr when clean
+    // Op-mix accounting: proves the run exercised every path it claims to.
+    std::uint64_t adds_ok;           // successful adds
+    std::uint64_t cancels_ok;        // successful cancels
+    std::uint64_t dup_rejects;       // deliberate duplicate-id adds, rejected
+    std::uint64_t unknown_rejects;   // deliberate unknown-id cancels, rejected
+    std::uint64_t crossing_rejects;  // book's counter -- must stay 0 (never-cross)
+};
+
+class FuzzerHarness {
+public:
+    // Full sweep at every op would make the run scan-bound and stop stressing
+    // the hot path (T18 spec note) -- the 1024 cadence is load-bearing.
+    static constexpr std::uint64_t INVARIANT_FULL_SWEEP_INTERVAL = 1024;
+
+    // Probe-length tripwire (invariant vii): load <= 0.5 makes expected probes
+    // ~1.5; 32 is a structural alarm ~20x above normal, not a tight bound.
+    static constexpr std::size_t PROBE_LIMIT = 32;
+
+    // Deliberate-bad-input rate: 1-in-20 (~5%) of adds re-use a live id and
+    // 1-in-20 of cancels use a never-issued id. Bad input is fed DELIBERATELY
+    // so the expected outcome (reject, book untouched) is known in advance.
+    static constexpr std::uint64_t BAD_INPUT_ONE_IN = 20;
+
+    explicit FuzzerHarness(std::uint64_t seed)
+        : seed_(seed),
+          rng_(seed),
+          book_(std::make_unique<LimitOrderBook>()),
+          live_(POOL_CAPACITY) {}  // pre-sized ONCE; the fuzz loop never allocates
+
+    FuzzResult run(std::uint64_t iters) {
+        FuzzResult r{};
+        r.clean = true;
+        r.seed  = seed_;
+        for (std::uint64_t iter = 0; iter < iters; ++iter) {
+            Op op{};  // kind == nullptr -> "skipped" (empty legal price range)
+            // Coin #1: add vs cancel. Forced add when the ledger is empty
+            // (nothing to cancel); forced cancel when it's full (a fresh add
+            // would hit a legitimately dry pool and break "expect true").
+            const bool do_add =
+                live_count_ == 0 ||
+                (live_count_ < POOL_CAPACITY && (rng_() & 1u));
+            const char* bad = do_add ? exec_add(op, r) : exec_cancel(op, r);
+            if (bad == nullptr) bad = check_cheap(op);
+            if (bad == nullptr && (iter + 1) % INVARIANT_FULL_SWEEP_INTERVAL == 0) {
+                bad = check_full();
+            }
+            r.iterations = iter + 1;
+            if (bad != nullptr) {
+                r.clean            = false;
+                r.fail_iteration   = iter;
+                r.failed_invariant = bad;
+                r.crossing_rejects = book_->rejected_crossings();
+                report(r, op);
+                return r;
+            }
+        }
+        r.crossing_rejects = book_->rejected_crossings();
+        return r;
+    }
+
+private:
+    // One op's description: enough for the failure report and for the
+    // touched-state invariants (i', ii') to know where to look.
+    struct Op {
+        const char*  kind;            // "add" | "dup-add" | "cancel" | "cancel-unknown"
+        Side         side;
+        int          price_idx;       // -1 when no level was touched
+        std::int32_t qty;
+        OrderId      id;
+        bool         touched_level;   // (i') applies at side/price_idx
+        bool         check_id;        // (ii') applies to id
+        bool         expect_present;  // (ii') direction: id should resolve?
+        bool         verify_fields;   // fresh add: node fields must match op
+    };
+
+    std::uint64_t draw_below(std::uint64_t n) { return rng_() % n; }
+
+    const char* exec_add(Op& op, FuzzResult& r) {
+        LimitOrderBook& book = *book_;
+        const Side side = (rng_() & 1u) ? Side::Bid : Side::Ask;
+        // Legal = the crossing check cannot fire. Sentinels widen these to the
+        // full axis when the other side is empty (NO_ASK=1024, NO_BID=-1).
+        const int lo = (side == Side::Bid) ? 0 : book.best_bid_cached() + 1;
+        const int hi = (side == Side::Bid) ? book.best_ask_cached() - 1
+                                           : LimitOrderBook::MAX_LEVELS - 1;
+        if (lo > hi) return nullptr;  // empty range (e.g. ask resting at 0): skip op
+        const int px = lo + static_cast<int>(draw_below(
+                                static_cast<std::uint64_t>(hi - lo + 1)));
+        const auto qty = static_cast<std::int32_t>(
+            1 + draw_below(LimitOrderBook::QTY_MAX));
+        const bool dup = live_count_ > 0 && draw_below(BAD_INPUT_ONE_IN) == 0;
+        if (dup) {
+            const OrderId id = live_[draw_below(live_count_)];
+            op = Op{"dup-add", side, px, qty, id, true, true, true, false};
+            if (book.add_order(side, px, qty, id)) {
+                return "duplicate-id add was accepted";
+            }
+            ++r.dup_rejects;
+            return nullptr;
+        }
+        const OrderId id = next_id_++;
+        op = Op{"add", side, px, qty, id, true, true, true, true};
+        if (!book.add_order(side, px, qty, id)) {
+            return "legal fresh add was rejected";
+        }
+        live_[live_count_++] = id;
+        ++r.adds_ok;
+        return nullptr;
+    }
+
+    const char* exec_cancel(Op& op, FuzzResult& r) {
+        LimitOrderBook& book = *book_;
+        if (draw_below(BAD_INPUT_ONE_IN) == 0) {
+            // ids >= next_id_ have never been issued at this moment.
+            const OrderId id = next_id_ + 1 + draw_below(1u << 20);
+            op = Op{"cancel-unknown", Side::Bid, -1, 0, id,
+                    false, true, false, false};
+            if (book.cancel_order(id)) {
+                return "unknown-id cancel was accepted";
+            }
+            ++r.unknown_rejects;
+            return nullptr;
+        }
+        const std::size_t pick = draw_below(live_count_);
+        const OrderId     id   = live_[pick];
+        // Capture the node's level BEFORE the cancel destroys it -- (i') needs
+        // to know which level to re-sum afterwards.
+        const auto found = book.debug_find(id);
+        if (!found.has_value()) {
+            op = Op{"cancel", Side::Bid, -1, 0, id, false, true, false, false};
+            return "ledger live id missing from index before cancel";
+        }
+        const Side side = (*found)->side;
+        const int  px   = (*found)->price_idx;
+        op = Op{"cancel", side, px, 0, id, true, true, false, false};
+        if (!book.cancel_order(id)) {
+            return "live cancel was rejected";
+        }
+        live_[pick] = live_[--live_count_];  // swap-and-pop
+        ++r.cancels_ok;
+        return nullptr;
+    }
+
+    // ---- cheap invariants: every op, O(1) or scoped to touched state -------
+
+    const char* check_cheap(const Op& op) {
+        const LimitOrderBook& book = *book_;
+        // (iv) cached best ordering whenever both sides exist.
+        const int bb = book.best_bid_cached();
+        const int ba = book.best_ask_cached();
+        if (bb != LimitOrderBook::NO_BID && ba != LimitOrderBook::NO_ASK &&
+            bb >= ba) {
+            return "(iv) best_bid_cached >= best_ask_cached";
+        }
+        // (v) counter form: three independent bookkeepers must agree -- the
+        // pool's acquired count, the index's active count, and the fuzzer's
+        // own ledger. The honest free-list walk lives in the full sweep.
+        if (book.pool().acquired_count() != live_count_) {
+            return "(v) pool acquired_count != fuzzer live count";
+        }
+        if (book.index_active_count() != live_count_) {
+            return "(v) index active_count != fuzzer live count";
+        }
+        // (i') just-touched level re-summed independently.
+        if (op.touched_level) {
+            const char* bad = check_level(op.side, op.price_idx);
+            if (bad != nullptr) return bad;
+        }
+        // (ii') just-affected id resolves the expected way.
+        if (op.check_id) {
+            const auto found = book.debug_find(op.id);
+            if (op.expect_present) {
+                if (!found.has_value()) {
+                    return "(ii') touched id missing from index";
+                }
+                if ((*found)->id != op.id) {
+                    return "(ii') index handle id mismatch";
+                }
+                if (op.verify_fields &&
+                    ((*found)->qty != op.qty ||
+                     (*found)->price_idx != op.price_idx ||
+                     (*found)->side != op.side)) {
+                    return "(ii') node fields differ from the add that made them";
+                }
+                // (vii) probe tripwire on the id we know is present.
+                if (book.debug_probe_length(op.id) > PROBE_LIMIT) {
+                    return "(vii) probe length > 32 on touched id";
+                }
+            } else if (found.has_value()) {
+                return "(ii') cancelled/unknown id still resolves";
+            }
+        }
+        // (ii') plus one additional random live id sampled (spec).
+        if (live_count_ > 0) {
+            const OrderId sample = live_[draw_below(live_count_)];
+            const auto    found  = book.debug_find(sample);
+            if (!found.has_value() || (*found)->id != sample) {
+                return "(ii') sampled live id does not resolve";
+            }
+            if (book.debug_probe_length(sample) > PROBE_LIMIT) {
+                return "(vii) probe length > 32 on sampled id";
+            }
+        }
+        return nullptr;
+    }
+
+    // (i'): the touched level's linked list, summed independently, must agree
+    // with the level's cached total AND the dense mirror (ADR-0001: cache is
+    // maintained from LEVEL state, scans read the MIRROR -- comparing all
+    // three catches drift in any one representation).
+    const char* check_level(Side side, int px) const {
+        const PriceLevel& lvl = book_->level(side, px);
+        std::int64_t sum = 0;
+        for (const OrderNode* n = lvl.head(); n != nullptr; n = n->next) {
+            sum += n->qty;
+        }
+        if (sum != lvl.total_qty()) {
+            return "(i') level list sum != total_qty";
+        }
+        if (lvl.total_qty() != book_->mirror_qty(side, px)) {
+            return "(i') level total_qty != dense mirror";
+        }
+        return nullptr;
+    }
+
+    // ---- full-sweep invariants: every 1024 ops ------------------------------
+
+    const char* check_full() const {
+        const LimitOrderBook& book = *book_;
+        // (iii) cache vs scan oracle, BOTH sides -- non-negotiable (spec).
+        if (book.best_bid_cached() != book.best_bid_scan()) {
+            return "(iii) best_bid_cached != scan_best(Bid)";
+        }
+        if (book.best_ask_cached() != book.best_ask_scan()) {
+            return "(iii) best_ask_cached != scan_best(Ask)";
+        }
+        // (i) full sum invariant: every level, both sides.
+        for (int s = 0; s < 2; ++s) {
+            const Side side = (s == 0) ? Side::Bid : Side::Ask;
+            for (int px = 0; px < LimitOrderBook::MAX_LEVELS; ++px) {
+                if (check_level(side, px) != nullptr) {
+                    return "(i) full level sum sweep failed";
+                }
+            }
+        }
+        // (vi) every live (id -> handle) resolves to a node actually resting
+        // in a PriceLevel's list on the side the node records. THE executable
+        // form of "no silent order loss": an order cannot half-exist.
+        const bool all_resting = book.debug_for_each_live(
+            [&book](OrderId id, const OrderNode* handle) {
+                if (handle->id != id) return false;
+                const PriceLevel& lvl = book.level(handle->side, handle->price_idx);
+                for (const OrderNode* n = lvl.head(); n != nullptr; n = n->next) {
+                    if (n == handle) return true;
+                }
+                return false;  // in the index but resting nowhere: half-lost
+            });
+        if (!all_resting) {
+            return "(vi) live id does not resolve to a resting node";
+        }
+        // (v) walk form: the honest free-list audit the counters can't do.
+        if (book.pool().acquired_count() + book.pool().free_list_length() !=
+            POOL_CAPACITY) {
+            return "(v) acquired_count + free_list_length != POOL_CAPACITY";
+        }
+        return nullptr;
+    }
+
+    // Failure report (spec): seed, iteration, op, invariant name. stderr is
+    // fine here -- the failure path is allowed to be slow.
+    static void report(const FuzzResult& r, const Op& op) {
+        std::fprintf(stderr,
+                     "FUZZ FAILURE seed=%llu iter=%llu op=%s side=%s px=%d "
+                     "qty=%d id=%llu invariant=\"%s\"\n",
+                     static_cast<unsigned long long>(r.seed),
+                     static_cast<unsigned long long>(r.fail_iteration),
+                     op.kind != nullptr ? op.kind : "(skipped)",
+                     op.side == Side::Bid ? "bid" : "ask", op.price_idx, op.qty,
+                     static_cast<unsigned long long>(op.id),
+                     r.failed_invariant);
+    }
+
+    std::uint64_t                   seed_;
+    std::mt19937_64                 rng_;
+    std::unique_ptr<LimitOrderBook> book_;  // ~3.3 MB -> heap, not stack
+    std::vector<OrderId>            live_;  // swap-and-pop ledger of live ids
+    std::size_t                     live_count_ = 0;
+    OrderId                         next_id_    = 1;  // ids >= next_id_ never issued
+};

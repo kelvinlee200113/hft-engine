@@ -55,6 +55,10 @@ struct alignas(CACHELINE) PriceLevel {
 
     bool empty() const { return head_ == nullptr; }
 
+    // Oracle/fuzzer read: lets T18 walk the list and re-derive total_qty_
+    // independently. Read-only; production code never iterates a level.
+    const OrderNode* head() const { return head_; }
+
 private:
     OrderNode*   head_      = nullptr;  // front of the FIFO (oldest order)
     OrderNode*   tail_      = nullptr;  // back of the FIFO (newest order)

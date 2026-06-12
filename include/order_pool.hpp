@@ -58,6 +58,7 @@ public:
         }
         OrderNode* node = free_head_;
         free_head_      = node->next_free;  // advance head to the next free node
+        ++acquired_count_;
         return node;
     }
 
@@ -65,9 +66,25 @@ public:
     void release(OrderNode* node) {
         node->next_free = free_head_;
         free_head_      = node;
+        --acquired_count_;
+    }
+
+    // Counter-at-mutation-time (same trick as OrderIndex::active_count_):
+    // the T18 fuzzer asserts this against its own live-id ledger every op
+    // without ever walking the free list.
+    std::size_t acquired_count() const { return acquired_count_; }
+
+    // The honest O(POOL_CAPACITY) audit: walk next_free to the end. Full-sweep
+    // only (every 1024 fuzz ops) -- catches a corrupted chain, which no
+    // counter can. NEVER per-op, never hot-path.
+    std::size_t free_list_length() const {
+        std::size_t n = 0;
+        for (const OrderNode* p = free_head_; p != nullptr; p = p->next_free) ++n;
+        return n;
     }
 
 private:
-    OrderNode* slab_;       // contiguous block of nodes (heap, one allocation)
-    OrderNode* free_head_;  // head of the intrusive free list
+    OrderNode*  slab_;                // contiguous block of nodes (heap, one allocation)
+    OrderNode*  free_head_;           // head of the intrusive free list
+    std::size_t acquired_count_ = 0;  // live nodes out of the pool: +1 acquire, -1 release
 };

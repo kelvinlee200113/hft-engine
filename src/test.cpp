@@ -3,6 +3,7 @@
 // Ported from the Day-1 hand-rolled CHECK-macro tests (spsc_unit_test.cpp) and
 // the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
+#include "fuzzer_harness.hpp"
 #include "limit_order_book.hpp"
 #include "order_index.hpp"
 #include "order_pool.hpp"
@@ -619,6 +620,29 @@ TEST(LimitOrderBook, RejectLeavesBookUntouched) {
     }
     EXPECT_FALSE(book.add_order(Side::Bid, 400, 1, 999));  // dry, not crossing
     EXPECT_EQ(book.rejected_crossings(), 1u + POOL_CAPACITY);  // dry != crossing
+}
+
+// --- FuzzerHarness (T18): uniform-random baseline ---------------------------
+
+// (37) Tracer bullet: 1M uniform-random ops run clean under every invariant,
+// and the op mix proves each path was actually exercised -- successful adds
+// and cancels, deliberate duplicate-add rejects, deliberate unknown-cancel
+// rejects. The book's crossing counter must stay 0: the fuzzer never crosses
+// by construction, so a single crossing reject means the price-range logic
+// is wrong (the freebie invariant -- the crossing branch is owned by unit
+// tests (33)-(36), not the fuzzer).
+TEST(FuzzerHarness, UniformBaselineRunsCleanFor1MOps) {
+    FuzzerHarness fuzz(42);
+    const FuzzResult r = fuzz.run(1'000'000);
+    EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
+                         << "' failed at iteration " << r.fail_iteration
+                         << " (seed " << r.seed << ")";
+    EXPECT_EQ(r.iterations, 1'000'000u);
+    EXPECT_GT(r.adds_ok, 0u);
+    EXPECT_GT(r.cancels_ok, 0u);
+    EXPECT_GT(r.dup_rejects, 0u);
+    EXPECT_GT(r.unknown_rejects, 0u);
+    EXPECT_EQ(r.crossing_rejects, 0u);  // never crosses by construction
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

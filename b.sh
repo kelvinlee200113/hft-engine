@@ -26,6 +26,8 @@ if [[ "${1:-}" == "tsan" ]]; then
     cmake --build build-tsan -j
     echo "== hft_test under TSAN (10M MT stress) =="
     SPSC_MT_ITERS=10000000 ./build-tsan/hft_test
+    echo "== hft_fuzz under TSAN (10M-op gate) =="
+    ./build-tsan/hft_fuzz --iters=10000000
 fi
 
 echo "ALL GREEN"

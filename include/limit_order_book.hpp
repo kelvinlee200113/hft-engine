@@ -9,6 +9,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <optional>
 
 #include "order_index.hpp"
 #include "order_pool.hpp"
@@ -153,6 +154,28 @@ public:
     }
     int best_bid_scan() const { return scan_best(Side::Bid); }
     int best_ask_scan() const { return scan_best(Side::Ask); }
+
+    // T18 fuzzer oracle accessors: read-only views into the composed parts so
+    // the invariant checks can cross-examine them. None of these appear in
+    // the production update flow.
+    const PriceLevel& level(Side side, int price_idx) const {
+        return (side == Side::Bid ? bid_levels_ : ask_levels_)[price_idx];
+    }
+    std::int32_t mirror_qty(Side side, int price_idx) const {
+        return (side == Side::Bid ? bid_qty_ : ask_qty_)[price_idx];
+    }
+    std::optional<OrderHandle> debug_find(OrderId id) const {
+        return index_.find(id);
+    }
+    std::size_t debug_probe_length(OrderId id) const {
+        return index_.probe_length(id);
+    }
+    std::size_t index_active_count() const { return index_.active_count(); }
+    const OrderPool& pool() const { return pool_; }
+    template <class Fn>
+    bool debug_for_each_live(Fn&& fn) const {
+        return index_.for_each_live(static_cast<Fn&&>(fn));
+    }
 
     // Benchmark setup: pre-faults/warms both side arrays and mirrors so the
     // first measured op doesn't pay cold-page costs. volatile sink defeats
