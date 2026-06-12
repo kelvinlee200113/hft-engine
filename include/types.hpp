@@ -14,5 +14,8 @@
 constexpr std::size_t CACHELINE = 128;
 
 // Hoisted from order_pool.hpp when OrderIndex (T09) became the second user.
-// (Side stays in order_pool.hpp -- OrderNode is still its only user.)
 using OrderId = std::uint64_t;
+
+// Hoisted from order_pool.hpp when LimitOrderBook (T10) became the second
+// user (its add_order signature takes a Side).
+enum class Side : std::uint8_t { Bid, Ask };

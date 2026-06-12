@@ -3,6 +3,7 @@
 // Ported from the Day-1 hand-rolled CHECK-macro tests (spsc_unit_test.cpp) and
 // the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
+#include "limit_order_book.hpp"
 #include "order_index.hpp"
 #include "order_pool.hpp"
 #include "price_level.hpp"
@@ -454,5 +455,101 @@ TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
     }
     EXPECT_LE(max_probe, 32u) << "probe clustering exceeded spec bound";
 }
+
+// --- LimitOrderBook (T10): add/cancel + cached best bid/ask ------------------
+
+// (26) Tracer: one bid threads pool -> index -> level and the best-bid cache
+// reflects its price index. The thinnest end-to-end slice through the book.
+TEST(LimitOrderBook, AddOneBidUpdatesBestBidCache) {
+    LimitOrderBook book;
+    EXPECT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
+    EXPECT_EQ(book.best_bid_cached(), 700);
+}
+
+// (27) Cancel round-trip: the only resting order is cancelled -> the side is
+// empty again and the cache reads its sentinel (walk-down found nothing).
+TEST(LimitOrderBook, CancelOnlyOrderEmptiesBookAndResetsCache) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
+    EXPECT_TRUE(book.cancel_order(42));
+    EXPECT_EQ(book.best_bid_cached(), LimitOrderBook::NO_BID);
+}
+
+// (28) Cancel-of-best with a survivor: the repair walk steps inward from the
+// stale cached index and stops at the next non-empty level, not the sentinel.
+TEST(LimitOrderBook, CancelBestBidWalksDownToSurvivor) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 650, 5, 1));
+    ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 2));
+    ASSERT_EQ(book.best_bid_cached(), 700);
+    EXPECT_TRUE(book.cancel_order(2));
+    EXPECT_EQ(book.best_bid_cached(), 650);  // walked 699..651 empty, found 650
+}
+
+// (29) Oracle invariant (ADR-0001 dense mirror): the incrementally-maintained
+// cache and the brute-force scan over the dense mirror must agree on every
+// state -- including after cancels and on a drained side (sentinel == scan).
+TEST(LimitOrderBook, CachedBestMatchesScanOracle) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 1));
+    ASSERT_TRUE(book.add_order(Side::Bid, 650, 5, 2));
+    ASSERT_TRUE(book.add_order(Side::Ask, 800, 7, 3));
+    EXPECT_EQ(book.best_bid_cached(), book.best_bid_scan());
+    EXPECT_EQ(book.best_ask_cached(), book.best_ask_scan());
+
+    ASSERT_TRUE(book.cancel_order(1));  // best bid dies -> walk to 650
+    EXPECT_EQ(book.best_bid_cached(), book.best_bid_scan());
+
+    ASSERT_TRUE(book.cancel_order(2));  // bid side drains -> sentinel
+    EXPECT_EQ(book.best_bid_cached(), book.best_bid_scan());
+    EXPECT_EQ(book.best_bid_cached(), LimitOrderBook::NO_BID);
+}
+
+// (30) REQUIRED pointer-recycling guard: add(A) -> cancel(A) -> add(B). The
+// pool free list is LIFO (pinned in T07 ReleasedNodeIsHandedBackOut), so B
+// reuses A's node ADDRESS. If cancel ever forgot OrderIndex.erase, A's id
+// would still map to that recycled address and cancel(A) would tear down B's
+// live order through a stale handle. Backward-shift tests alone cannot catch
+// this -- only the full pool+index round-trip does.
+TEST(LimitOrderBook, RecycledNodeDoesNotResurrectCancelledId) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 111));  // A
+    ASSERT_TRUE(book.cancel_order(111));
+    ASSERT_TRUE(book.add_order(Side::Ask, 800, 5, 222));   // B in A's old node
+    EXPECT_FALSE(book.cancel_order(111));      // dead id must STAY dead
+    EXPECT_EQ(book.best_ask_cached(), 800);    // B untouched by the attempt
+    EXPECT_TRUE(book.cancel_order(222));       // B itself cancels cleanly
+    EXPECT_EQ(book.best_ask_cached(), LimitOrderBook::NO_ASK);
+}
+
+// (31) Explicit rejects, no silent loss: a duplicate id bounces (original
+// untouched, nothing leaks -- the freed node is immediately reusable), and a
+// drained pool bounces the next add instead of corrupting anything.
+TEST(LimitOrderBook, DuplicateIdAndExhaustedPoolAreRejected) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
+    EXPECT_FALSE(book.add_order(Side::Ask, 800, 5, 42));  // dup id -> reject
+    EXPECT_EQ(book.best_bid_cached(), 700);   // original intact
+    EXPECT_EQ(book.best_ask_cached(), LimitOrderBook::NO_ASK);  // no ghost ask
+
+    // Fill the rest of the pool (id 42 already holds one node), then overflow.
+    for (OrderId id = 1; id < POOL_CAPACITY; ++id) {
+        ASSERT_TRUE(book.add_order(Side::Bid, 100, 1, 1000000 + id));
+    }
+    EXPECT_FALSE(book.add_order(Side::Bid, 100, 1, 999));  // pool dry -> reject
+    EXPECT_TRUE(book.cancel_order(42));        // book still fully functional
+    EXPECT_TRUE(book.add_order(Side::Bid, 100, 1, 999));   // freed node reused
+}
+
+// (32) Debug builds only: both out-of-range edges of price_idx trip the
+// assert. Compiled out under NDEBUG (Release); the TSAN/debug gate runs it.
+#ifndef NDEBUG
+TEST(LimitOrderBookDeathTest, OutOfRangePriceIdxAssertsInDebug) {
+    LimitOrderBook book;
+    EXPECT_DEATH(book.add_order(Side::Bid, -1, 1, 1), "price_idx");
+    EXPECT_DEATH(book.add_order(Side::Ask, LimitOrderBook::MAX_LEVELS, 1, 2),
+                 "price_idx");
+}
+#endif
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

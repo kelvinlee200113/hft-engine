@@ -10,9 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "types.hpp"  // OrderId (hoisted in T09 when OrderIndex became user #2)
-
-enum class Side : std::uint8_t { Bid, Ask };
+#include "types.hpp"  // OrderId (T09), Side (T10) -- hoisted at second user
 
 // Fixed pool capacity. Power of two; sized for the MVP's synthetic workload.
 inline constexpr std::size_t POOL_CAPACITY = 1u << 16;  // 65536
@@ -26,6 +24,7 @@ inline constexpr std::size_t POOL_CAPACITY = 1u << 16;  // 65536
 struct OrderNode {
     OrderId    id;         // owning order's id
     std::int32_t qty;      // remaining quantity
+    std::int32_t price_idx;  // resting level -> cancel_order finds it (T10); packs beside qty
     Side       side;       // which book side -> cancel_order unlinks correctly (T10)
     OrderNode* prev;       // PriceLevel intrusive neighbor (T08)
     OrderNode* next;       // PriceLevel intrusive neighbor (T08)
