@@ -46,6 +46,15 @@ public:
         // this is the GCC idiom): hands the optimizer the same range fact.
         if (!(0 <= price_idx && price_idx < MAX_LEVELS)) __builtin_unreachable();
 #endif
+        // Crossing = would match, and matching is out of scope (CONTEXT.md).
+        // Reject BEFORE acquiring: the unwind is nothing. Sentinels make the
+        // empty-other-side case fall out free: no bid reaches NO_ASK=1024,
+        // no ask reaches NO_BID=-1.
+        if (side == Side::Bid ? price_idx >= best_ask_cache_
+                              : price_idx <= best_bid_cache_) {
+            ++rejected_crossings_;
+            return false;
+        }
         OrderNode* node = pool_.acquire();
         if (node == nullptr) {
             return false;  // pool exhausted -- explicit reject, no silent loss
@@ -123,6 +132,9 @@ public:
     int best_bid_cached() const { return best_bid_cache_; }
     int best_ask_cached() const { return best_ask_cache_; }
 
+    // How many adds bounced off the crossing check since construction.
+    std::size_t rejected_crossings() const { return rejected_crossings_; }
+
     // ---- benchmark/oracle only -- NEVER in the production update flow ----
     // Brute-force truth over the dense mirror: bids walk down from the top
     // (best bid = MAX non-empty), asks walk up from 0 (best ask = MIN).
@@ -168,4 +180,5 @@ private:
     std::int32_t ask_qty_[MAX_LEVELS] = {};
     int best_bid_cache_ = NO_BID;             // max non-empty bid index
     int best_ask_cache_ = NO_ASK;             // min non-empty ask index
+    std::size_t rejected_crossings_ = 0;      // crossing rejects since construction
 };

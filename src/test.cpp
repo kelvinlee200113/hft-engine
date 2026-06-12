@@ -552,4 +552,73 @@ TEST(LimitOrderBookDeathTest, OutOfRangePriceIdxAssertsInDebug) {
 }
 #endif
 
+// --- LimitOrderBook (T11): crossing rejection --------------------------------
+
+// (33) A bid at or above the best ask would match -- and matching is out of
+// scope -- so add_order rejects it and counts it. Both the at-the-touch
+// boundary (==) and strictly-above cross.
+TEST(LimitOrderBook, BidAtOrAboveBestAskIsRejected) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Ask, 500, 10, 1));
+    EXPECT_FALSE(book.add_order(Side::Bid, 500, 5, 2));  // at the touch
+    EXPECT_FALSE(book.add_order(Side::Bid, 501, 5, 3));  // through the book
+    EXPECT_EQ(book.rejected_crossings(), 2u);
+}
+
+// (34) The mirror image: an ask at or below the best bid crosses. Pins the
+// ask branch of the check (>= vs <= are easy to flip silently).
+TEST(LimitOrderBook, AskAtOrBelowBestBidIsRejected) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Bid, 500, 10, 1));
+    EXPECT_FALSE(book.add_order(Side::Ask, 500, 5, 2));  // at the touch
+    EXPECT_FALSE(book.add_order(Side::Ask, 499, 5, 3));  // through the book
+    EXPECT_EQ(book.rejected_crossings(), 2u);
+}
+
+// (35) The check must not over-fire. Adds against an EMPTY other side succeed
+// (the sentinel loses every comparison: nothing crosses NO_ASK=1024 from
+// below or NO_BID=-1 from above), and a spread-respecting add succeeds. The
+// counter stays at zero throughout -- legitimate flow is never counted.
+TEST(LimitOrderBook, NonCrossingAndEmptySideAddsAreNotCounted) {
+    LimitOrderBook book;
+    EXPECT_TRUE(book.add_order(Side::Bid, 1023, 5, 1));  // vs empty ask side
+    EXPECT_TRUE(book.cancel_order(1));
+    EXPECT_TRUE(book.add_order(Side::Ask, 0, 5, 2));     // vs empty bid side
+    EXPECT_TRUE(book.cancel_order(2));  // clear it: an ask resting at 0 would
+                                        // (correctly) cross every later bid
+    EXPECT_TRUE(book.add_order(Side::Ask, 500, 10, 3));
+    EXPECT_TRUE(book.add_order(Side::Bid, 499, 10, 4));  // tightest legal spread
+    EXPECT_EQ(book.rejected_crossings(), 0u);
+}
+
+// (36) A reject leaves NO fingerprint: caches and mirrors untouched (oracle
+// agrees), the rejected id never entered the index, and -- because the check
+// runs BEFORE pool_.acquire() -- not a single node leaks even under
+// POOL_CAPACITY rejects: the pool afterwards still holds every node we
+// didn't legitimately use.
+TEST(LimitOrderBook, RejectLeavesBookUntouched) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Ask, 500, 10, 1));
+    ASSERT_TRUE(book.add_order(Side::Bid, 400, 7, 2));
+
+    EXPECT_FALSE(book.add_order(Side::Bid, 500, 5, 3));  // crossing -> reject
+    EXPECT_EQ(book.best_bid_cached(), 400);              // caches untouched
+    EXPECT_EQ(book.best_ask_cached(), 500);
+    EXPECT_EQ(book.best_bid_cached(), book.best_bid_scan());  // mirror untouched
+    EXPECT_EQ(book.best_ask_cached(), book.best_ask_scan());
+    EXPECT_FALSE(book.cancel_order(3));                  // never entered index
+
+    // Hammer the check POOL_CAPACITY times, then prove every node is still
+    // available: ids 1 and 2 hold two nodes, so exactly POOL_CAPACITY - 2
+    // legitimate adds must all succeed before the pool runs dry.
+    for (OrderId id = 0; id < POOL_CAPACITY; ++id) {
+        ASSERT_FALSE(book.add_order(Side::Bid, 500, 5, 10000000 + id));
+    }
+    for (OrderId id = 0; id + 2 < POOL_CAPACITY; ++id) {
+        ASSERT_TRUE(book.add_order(Side::Bid, 400, 1, 20000000 + id));
+    }
+    EXPECT_FALSE(book.add_order(Side::Bid, 400, 1, 999));  // dry, not crossing
+    EXPECT_EQ(book.rejected_crossings(), 1u + POOL_CAPACITY);  // dry != crossing
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
