@@ -42,3 +42,25 @@ Pre-committed rule: ≤ 8 h → 100M; > 8 h → 50M; > 16 h → 25M.
 Extrapolated book time is ~1.4 s — even with fuzz-oracle overhead of 100×
 on top, a 100M-op run stays in minutes. **Decision: 100M iterations.**
 T24 and T29 consume this; they do not re-decide it.
+
+## T24 — 100M-op deterministic fuzz run (2026-06-13)
+
+The pre-committed 100M-op run (binding ladder decision above), default
+adversarial mix, non-TSAN Release. This is the run the resume claim
+("100M-op deterministic fuzz run, clean under TSAN-validated invariants")
+maps to; T29 verifies the clean exit from the log.
+
+| Field | Value |
+|---|---|
+| seed | 42 (fixed) |
+| iterations | 100,000,000 |
+| result | **CLEAN** (every invariant held; crossing_rejects=0) |
+| op mix | adds=48,748,643 cancels=48,748,579 dup_rejects=1,251,365 unknown_rejects=1,251,343 |
+| **measured wall-clock** | **16.82 s** (vs ~1.4 s book-only extrapolation → ~12× fuzz-oracle overhead) |
+| max RSS | 10.2 MB (no per-op allocation) |
+| environment | UTM Ubuntu 26.04 arm64 VM on Apple M4, g++ 15.2.0, Release |
+| log | `fuzz_100m.log` on the build VM (`~/hft-engine-mvp/`); `fuzz_100m.time` has the full `time -v` |
+
+Note: the realized overhead over book-only was ~12×, not the 100× hedge —
+the amortized full-sweep cadence (T19) keeps audit cost a small constant
+fraction at scale.
