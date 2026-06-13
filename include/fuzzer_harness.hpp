@@ -18,8 +18,10 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <random>
+#include <tuple>
 #include <vector>
 
 #include "limit_order_book.hpp"
@@ -50,6 +52,29 @@ struct PhaseWeights {
     int exhaust  = 15;  // park near POOL_CAPACITY (crowded state)
     int churn    = 15;  // add/cancel at the best (cache scan-down)
     int random   = 50;  // T18 uniform mix (carries the bad-input injection)
+};
+
+// T20: the spec's "final LOB state", capturable from a harness and
+// bit-comparable against another. Live orders are sorted by id so equality
+// does not depend on index walk order (debug_for_each_live walks in hash
+// order). File scope so ReplayReport can hold one.
+struct Fingerprint {
+    int         best_bid;
+    int         best_ask;
+    std::size_t index_size;     // live (id -> handle) entries
+    std::size_t pool_acquired;  // pool occupancy
+    // (id, side, price_idx, qty) for every live order, sorted by id.
+    std::vector<std::tuple<OrderId, Side, int, std::int32_t>> live;
+    bool operator==(const Fingerprint&) const = default;
+};
+
+// T20: outcome of a lockstep replay comparison (FuzzerHarness::replay).
+struct ReplayReport {
+    bool          ops_matched;         // ops equal at every compared index
+    std::uint64_t first_divergence;    // valid only when !ops_matched
+    bool          fingerprints_equal;  // final book state bit-identical
+    std::uint64_t iterations;          // indices actually compared
+    Fingerprint   final_state;         // replay's resulting book (for cross-checks)
 };
 
 class FuzzerHarness {
@@ -95,6 +120,76 @@ public:
     // the freshly-installed best has a real previous best to scan down to.
     static constexpr std::size_t CHURN_BASE = 64;
 
+    // One op's description: enough for the failure report, for the
+    // touched-state invariants (i', ii') to know where to look, and (T20)
+    // for the lockstep replay comparator. Public since T20.
+    struct Op {
+        const char*  kind;            // "add" | "dup-add" | "cancel" | "cancel-unknown"
+        Side         side;
+        int          price_idx;       // -1 when no level was touched
+        std::int32_t qty;
+        OrderId      id;
+        bool         touched_level;   // (i') applies at side/price_idx
+        bool         check_id;        // (ii') applies to id
+        bool         expect_present;  // (ii') direction: id should resolve?
+        bool         verify_fields;   // fresh add: node fields must match op
+    };
+
+    // T20 deterministic replay. Two harnesses from the same seed + weights are
+    // stepped in LOCKSTEP -- one op each per index, interleaved in this single
+    // thread (threads would inject the nondeterminism we're trying to prove
+    // absent). At each index the OP (the input) is compared field-by-field;
+    // the first mismatch stops the run and is reported. Only after the op
+    // sequences agree do we compare the final FINGERPRINT (the LOB state)
+    // once: op-equality proves the inputs are deterministic, the fingerprint
+    // proves the book is a pure function of them (catches a non-input
+    // dependence -- uninitialized read, address-dependent logic, clock leak --
+    // that op-equality is blind to). Lockstep keeps memory at O(1): we hold
+    // the two current ops, never a 320 MB trace of all 10M.
+    static ReplayReport replay(std::uint64_t seed, std::uint64_t iters,
+                               PhaseWeights weights = {}) {
+        return lockstep(seed, seed, iters, weights);
+    }
+
+    // The lockstep comparator, generalized to two seeds. replay() is the
+    // same-seed case (must match); a different-seed call is how we prove the
+    // detector can actually FIRE -- a comparator that can only ever return
+    // "match" is untested. Two distinct seeds diverge almost immediately
+    // (the iter-0 phase roll already draws differently), but coincidence at
+    // index 0 is possible, so callers assert "diverged somewhere", not "at 0".
+    static ReplayReport lockstep(std::uint64_t seed_a, std::uint64_t seed_b,
+                                 std::uint64_t iters, PhaseWeights weights = {}) {
+        FuzzerHarness a(seed_a, weights);
+        FuzzerHarness b(seed_b, weights);
+        FuzzResult ra{};
+        FuzzResult rb{};
+        ReplayReport rep{};
+        rep.ops_matched = true;
+        std::uint64_t i = 0;
+        for (; i < iters; ++i) {
+            Op op_a{};
+            Op op_b{};
+            a.step_iter(i, ra, op_a);
+            b.step_iter(i, rb, op_b);
+            if (!ops_equal(op_a, op_b)) {
+                rep.ops_matched      = false;
+                rep.first_divergence = i;
+                std::fprintf(stderr,
+                             "REPLAY DIVERGENCE seed_a=%llu seed_b=%llu "
+                             "first_differing_iter=%llu\n",
+                             static_cast<unsigned long long>(seed_a),
+                             static_cast<unsigned long long>(seed_b),
+                             static_cast<unsigned long long>(i));
+                break;
+            }
+        }
+        rep.iterations         = i;
+        Fingerprint fa         = a.fingerprint();
+        rep.fingerprints_equal = fa == b.fingerprint();
+        rep.final_state        = std::move(fa);  // replay's book, for cross-checks
+        return rep;
+    }
+
     explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
           rng_(seed),
@@ -110,50 +205,62 @@ public:
         r.clean = true;
         r.seed  = seed_;
         for (std::uint64_t iter = 0; iter < iters; ++iter) {
-            if (iter % PHASE_BLOCK_LEN == 0) {
-                phase_             = roll_phase();
-                churn_cancel_next_ = false;  // pairs don't span blocks
-            }
-            Op op{};  // kind == nullptr -> "skipped" (empty legal price range)
-            const char* bad = step(op, r);
-            if (bad == nullptr) bad = check_cheap(op);
-            ++ops_since_sweep_;
-            if (bad == nullptr &&
-                ops_since_sweep_ >=
-                    std::max<std::uint64_t>(INVARIANT_FULL_SWEEP_FLOOR,
-                                            live_count_)) {
-                bad             = check_full();
-                ops_since_sweep_ = 0;
-            }
-            r.iterations = iter + 1;
-            if (bad != nullptr) {
-                r.clean            = false;
-                r.fail_iteration   = iter;
-                r.failed_invariant = bad;
-                r.crossing_rejects = book_->rejected_crossings();
-                report(r, op);
-                return r;
-            }
+            Op op{};
+            if (!step_iter(iter, r, op)) return r;
         }
         r.crossing_rejects = book_->rejected_crossings();
         return r;
     }
 
-private:
-    // One op's description: enough for the failure report and for the
-    // touched-state invariants (i', ii') to know where to look.
-    struct Op {
-        const char*  kind;            // "add" | "dup-add" | "cancel" | "cancel-unknown"
-        Side         side;
-        int          price_idx;       // -1 when no level was touched
-        std::int32_t qty;
-        OrderId      id;
-        bool         touched_level;   // (i') applies at side/price_idx
-        bool         check_id;        // (ii') applies to id
-        bool         expect_present;  // (ii') direction: id should resolve?
-        bool         verify_fields;   // fresh add: node fields must match op
-    };
+    // One fuzz iteration (T20 extraction): exactly run()'s old loop body, so
+    // a lockstep replay can interleave two harnesses op-by-op. `iter` is the
+    // global index (it drives the block phase rolls). Returns false once a
+    // failure is recorded in r; op_out describes the op either way
+    // (kind == nullptr -> "skipped": empty legal price range).
+    bool step_iter(std::uint64_t iter, FuzzResult& r, Op& op_out) {
+        if (iter % PHASE_BLOCK_LEN == 0) {
+            phase_             = roll_phase();
+            churn_cancel_next_ = false;  // pairs don't span blocks
+        }
+        op_out = Op{};
+        const char* bad = step(op_out, r);
+        if (bad == nullptr) bad = check_cheap(op_out);
+        ++ops_since_sweep_;
+        if (bad == nullptr &&
+            ops_since_sweep_ >=
+                std::max<std::uint64_t>(INVARIANT_FULL_SWEEP_FLOOR,
+                                        live_count_)) {
+            bad              = check_full();
+            ops_since_sweep_ = 0;
+        }
+        r.iterations = iter + 1;
+        if (bad != nullptr) {
+            r.clean            = false;
+            r.fail_iteration   = iter;
+            r.failed_invariant = bad;
+            r.crossing_rejects = book_->rejected_crossings();
+            report(r, op_out);
+            return false;
+        }
+        return true;
+    }
 
+    // T20: capture the spec's "final LOB state" for bit-comparison.
+    Fingerprint fingerprint() const {
+        Fingerprint f{book_->best_bid_cached(), book_->best_ask_cached(),
+                      book_->index_active_count(),
+                      book_->pool().acquired_count(),
+                      {}};
+        f.live.reserve(live_count_);
+        book_->debug_for_each_live([&f](OrderId id, const OrderNode* n) {
+            f.live.emplace_back(id, n->side, n->price_idx, n->qty);
+            return true;  // keep walking
+        });
+        std::sort(f.live.begin(), f.live.end());
+        return f;
+    }
+
+private:
     enum class Phase { Boundary, Exhaust, Churn, Random };
 
     std::uint64_t draw_below(std::uint64_t n) { return rng_() % n; }
@@ -479,6 +586,16 @@ private:
             return "(v) acquired_count + free_list_length != POOL_CAPACITY";
         }
         return nullptr;
+    }
+
+    // T20: op-sequence equality at one index -- the "identical op sequence"
+    // the replay contract checks. kind is a string literal, NULL on a skipped
+    // op (empty legal price range); compare it null-safely so two skips match.
+    static bool ops_equal(const Op& x, const Op& y) {
+        if ((x.kind == nullptr) != (y.kind == nullptr)) return false;
+        if (x.kind != nullptr && std::strcmp(x.kind, y.kind) != 0) return false;
+        return x.side == y.side && x.price_idx == y.price_idx &&
+               x.qty == y.qty && x.id == y.id;
     }
 
     // Failure report (spec): seed, iteration, op, invariant name. stderr is

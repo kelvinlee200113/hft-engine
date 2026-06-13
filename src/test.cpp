@@ -754,4 +754,53 @@ TEST(FuzzerHarness, DefaultAdversarialMixRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);  // no phase ever crosses
 }
 
+// --- FuzzerHarness (T20): deterministic replay -------------------------------
+
+// (43) Lockstep replay: two harnesses built from the same seed + weights
+// advance one op per index, interleaved in a single thread; every op must
+// compare equal field-by-field, and the final book fingerprints (bests, index
+// size, pool occupancy, every live id + side/px/qty) must be bit-identical.
+// Op-compare proves the INPUTS are deterministic; the fingerprint proves the
+// book is a pure function of them (would catch uninitialized reads or
+// address-dependent logic that op equality is blind to). Default adversarial
+// mix so all four phases are under the comparison.
+TEST(FuzzerHarness, ReplayLockstepSameSeedMatchesAtEveryIndex) {
+    const ReplayReport rep = FuzzerHarness::replay(42, 1'000'000);
+    EXPECT_TRUE(rep.ops_matched)
+        << "first divergence at iteration " << rep.first_divergence;
+    EXPECT_TRUE(rep.fingerprints_equal);
+    EXPECT_EQ(rep.iterations, 1'000'000u);
+}
+
+// (44) The comparator must be able to FIRE: two different seeds drive two
+// genuinely different runs, so the lockstep op-compare must report a
+// divergence and stop early. We assert only the GUARANTEED property -- it
+// diverged somewhere within N ops and stopped before N -- not first_divergence
+// == 0: two seeds could coincidentally agree on the iter-0 op. Same spirit as
+// T18's deliberate bad input -- a detector that can only ever pass is untested.
+TEST(FuzzerHarness, ReplayDifferentSeedsDivergeAndAreReported) {
+    const ReplayReport rep = FuzzerHarness::lockstep(42, 999, 1'000'000);
+    EXPECT_FALSE(rep.ops_matched);
+    EXPECT_LT(rep.iterations, 1'000'000u);     // stopped at first mismatch
+    EXPECT_EQ(rep.first_divergence, rep.iterations);  // index == where it stopped
+}
+
+// (45) The shrinker's entry point: replay(seed, N) must stop EXACTLY at N
+// (the shrinker re-runs prefixes -- an off-by-one truncation would corrupt
+// every shrink step), and the book it produces must be bit-identical to an
+// independent run(N). That cross-check proves the lockstep replay path and
+// the canonical single-loop run() path converge on the same state, not just
+// that replay agrees with itself.
+TEST(FuzzerHarness, ReplayTruncatesAtNAndMatchesAFreshRun) {
+    constexpr std::uint64_t N = 500'000;
+    const ReplayReport rep = FuzzerHarness::replay(7, N);
+    EXPECT_TRUE(rep.ops_matched);
+    EXPECT_TRUE(rep.fingerprints_equal);
+    EXPECT_EQ(rep.iterations, N);  // stopped exactly at the target iteration
+
+    FuzzerHarness fresh(7);
+    fresh.run(N);
+    EXPECT_TRUE(rep.final_state == fresh.fingerprint());
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
