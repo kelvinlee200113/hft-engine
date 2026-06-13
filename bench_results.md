@@ -43,6 +43,26 @@ Extrapolated book time is ~1.4 s — even with fuzz-oracle overhead of 100×
 on top, a 100M-op run stays in minutes. **Decision: 100M iterations.**
 T24 and T29 consume this; they do not re-decide it.
 
+## T21 — TSAN build + 10M-op fuzz gate (2026-06-13)
+
+The concurrency-correctness gate (M3). TSAN build, full test suite under TSAN,
+plus the 10M-op fuzz soak. Run-and-report only; no memory-ordering edits.
+
+| Field | Value |
+|---|---|
+| TSAN build | clean (no warnings from project TUs) |
+| `hft_test` under TSAN | **45/45 PASSED** (extra suite vs Release = `SpscRing.MtRoundTripFifo`, the 2-thread ordering oracle) |
+| 10M-op fuzz gate | **CLEAN**, exit 0 |
+| op mix | adds=4,875,407 cancels=4,873,740 dup_rejects=125,144 unknown_rejects=125,697 crossing_rejects=0 |
+| **measured wall-clock (10M, standalone)** | **7.56 s** |
+| max RSS | 42.6 MB (TSAN shadow-memory overhead; book itself is alloc-free) |
+| environment | UTM Ubuntu 26.04 arm64 VM on Apple M4, g++ 15.2.0, `-fsanitize=thread` |
+
+Note: the 10M fuzz is single-threaded → no race coverage from it; it is a
+correctness soak on the instrumented build. The race proof is the 2-thread
+`SpscRing.MtRoundTripFifo` test in the same TSAN binary. No races, no invariant
+violations → no builder escalation needed.
+
 ## T24 — 100M-op deterministic fuzz run (2026-06-13)
 
 The pre-committed 100M-op run (binding ladder decision above), default
