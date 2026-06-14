@@ -5,6 +5,7 @@
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
 #include "limit_order_book.hpp"
+#include "market_data_simulator.hpp"
 #include "order_index.hpp"
 #include "order_pool.hpp"
 #include "price_level.hpp"
@@ -875,6 +876,50 @@ TEST(FuzzerMetaTest, ShrinkerMinimizesLostCancelToTinyTrace) {
 TEST(FuzzerMetaTest, ShrinkerDoesNotFalseAlarmOnCorrectBook) {
     const auto trace = FuzzerHarness::shrink(42, 500);
     EXPECT_GT(trace.size(), 16u);  // returned intact (501 ops), not shrunk
+}
+
+// (49) T13 tracer bullet: a fixed seed produces a byte-identical event stream
+// across two independent simulators. This is the determinism property the
+// fuzzer/replay and benchmarks all rest on. Drains one event at a time via the
+// public next() seam so generation is observable without running the blocking
+// run() loop.
+TEST(MarketDataSim, FixedSeedIsDeterministic) {
+    auto drain = [](std::uint64_t seed, int n) {
+        MarketDataSimulator sim(seed);
+        std::vector<MarketEvent> out;
+        out.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i) out.push_back(sim.next());
+        return out;
+    };
+    const auto a = drain(42, 50000);
+    const auto b = drain(42, 50000);
+    ASSERT_EQ(a.size(), b.size());
+    EXPECT_EQ(0, std::memcmp(a.data(), b.data(), a.size() * sizeof(MarketEvent)));
+}
+
+// (50) T13: seq and order_id are DISTINCT monotonic counters. seq advances on
+// every event (Add and Cancel); order_id advances only when an Add mints a new
+// order, so the k-th Add carries id k. Because cancels bump seq but not the id
+// space, fewer ids than events exist over a mixed run — proving they're not the
+// same counter wearing two names.
+TEST(MarketDataSim, SeqAndOrderIdAreIndependentMonotonicCounters) {
+    MarketDataSimulator sim(7);
+    constexpr int N = 20000;
+    std::uint64_t expected_seq = 0;
+    OrderId next_add_id = 0;
+    int adds = 0;
+    for (int i = 0; i < N; ++i) {
+        const MarketEvent e = sim.next();
+        EXPECT_EQ(e.seq, expected_seq++);  // +1 every event, any op
+        if (e.op == MarketOp::Add) {
+            EXPECT_EQ(e.order_id, next_add_id++);  // mints in order: k-th add -> id k
+            ++adds;
+        } else {
+            EXPECT_LT(e.order_id, next_add_id);  // cancel names an already-minted id
+        }
+    }
+    EXPECT_GT(adds, 0);
+    EXPECT_LT(next_add_id, static_cast<OrderId>(N));  // cancels advanced seq, not ids
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
