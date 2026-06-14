@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <thread>
 #include <vector>
@@ -801,6 +802,79 @@ TEST(FuzzerHarness, ReplayTruncatesAtNAndMatchesAFreshRun) {
     FuzzerHarness fresh(7);
     fresh.run(N);
     EXPECT_TRUE(rep.final_state == fresh.fingerprint());
+}
+
+// --- T23 fuzzer meta-test: prove the fuzzer (and shrinker) actually fire ----
+//
+// A deliberately-broken, TEST-ONLY book; production LimitOrderBook is untouched.
+// BuggyLOB name-hides cancel_order with a SILENTLY-LOST cancel: it finds the
+// order, acknowledges success, and never removes it. Unknown ids are still
+// rejected correctly, so the ONLY defect is lost KNOWN cancels -- exactly the
+// "no silent order loss" hazard the book's invariants exist to catch, and the
+// cleanest deterministic trigger for them. Because add_order/cancel_order are
+// non-virtual, the templated FuzzerHarnessT<BuggyLOB> binds this override at
+// compile time; a base pointer would have dispatched to the correct version.
+struct BuggyLOB : LimitOrderBook {
+    bool cancel_order(OrderId id) {
+        if (!debug_find(id).has_value()) return false;  // unknown id: correct
+        return true;                                    // known id: silently lost
+    }
+};
+
+namespace {
+// Field-wise op equality for the determinism assertion (the harness's own
+// ops_equal is private). Mirrors its null-safe kind compare.
+template <class Op>
+bool same_op(const Op& a, const Op& b) {
+    const bool a_null = (a.kind == nullptr);
+    const bool b_null = (b.kind == nullptr);
+    if (a_null != b_null) return false;
+    if (!a_null && std::strcmp(a.kind, b.kind) != 0) return false;
+    return a.side == b.side && a.price_idx == b.price_idx &&
+           a.qty == b.qty && a.id == b.id;
+}
+}  // namespace
+
+// (46) The fuzzer must DETECT the injected bug fast -- if it cannot, invariant
+// coverage is too weak (escalate, per the ticket; do not raise the cap). The
+// first known cancel diverges the ledger from the book, tripping a counter
+// invariant well inside the 10K budget.
+TEST(FuzzerMetaTest, FuzzerCatchesSilentlyLostCancelFast) {
+    FuzzerHarnessT<BuggyLOB> fuzz(42);
+    const FuzzResult         r = fuzz.run(10'000);
+    EXPECT_FALSE(r.clean) << "fuzzer missed the injected lost-cancel bug";
+    EXPECT_LT(r.fail_iteration, 10'000u);
+    ASSERT_NE(r.failed_invariant, nullptr);
+}
+
+// (47) The shrinker must minimize that failure to <= 16 ops, deterministically,
+// and the minimal trace must still reproduce. Proves neither fuzzer nor
+// shrinker is silently passing: a real reproducer comes out the far end.
+TEST(FuzzerMetaTest, ShrinkerMinimizesLostCancelToTinyTrace) {
+    FuzzerHarnessT<BuggyLOB> fuzz(42);
+    const FuzzResult         r = fuzz.run(10'000);
+    ASSERT_FALSE(r.clean);
+
+    const auto minimal = FuzzerHarnessT<BuggyLOB>::shrink(42, r.fail_iteration);
+    EXPECT_FALSE(minimal.empty());
+    EXPECT_LE(minimal.size(), 16u);
+    EXPECT_NE(FuzzerHarnessT<BuggyLOB>::replay_trace(minimal), nullptr)
+        << "minimal trace no longer reproduces the failure";
+
+    // Determinism: same seed + failing iteration -> identical minimal sequence.
+    const auto again = FuzzerHarnessT<BuggyLOB>::shrink(42, r.fail_iteration);
+    ASSERT_EQ(minimal.size(), again.size());
+    for (std::size_t i = 0; i < minimal.size(); ++i) {
+        EXPECT_TRUE(same_op(minimal[i], again[i])) << "diverged at op " << i;
+    }
+}
+
+// (48) The shrink oracle must not FALSE-alarm: replayed against the CORRECT
+// book the recorded trace stays clean, so shrink finds nothing to reproduce
+// and returns the trace unreduced instead of inventing a minimal "failure".
+TEST(FuzzerMetaTest, ShrinkerDoesNotFalseAlarmOnCorrectBook) {
+    const auto trace = FuzzerHarness::shrink(42, 500);
+    EXPECT_GT(trace.size(), 16u);  // returned intact (501 ops), not shrunk
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
