@@ -4,7 +4,9 @@
 // the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
+#include "cold_path_logger.hpp"
 #include "limit_order_book.hpp"
+#include "log_message.hpp"
 #include "market_data_simulator.hpp"
 #include "order_index.hpp"
 #include "order_pool.hpp"
@@ -1007,6 +1009,62 @@ TEST(SequenceTracker, PostGapContinuationProcessesNextSeq) {
     EXPECT_EQ(tracker.classify(6), SequenceTracker::Action::Process);  // in-order again
     EXPECT_EQ(tracker.gap_count(), 1u);     // no second gap
     EXPECT_EQ(tracker.expected_seq(), 7u);
+}
+
+// --- T15: ColdPathLogger / LogMessage / log ring ---------------------------
+
+// (56) T15 tracer bullet: messages pushed via log_hot drain from the log ring
+// in FIFO order. log_hot is the hot-path SPSC push; the cold drain is modeled
+// here synchronously (the logger thread lands in T16). Confirms the message
+// type + ring alias round-trip before any backpressure / threading concerns.
+TEST(ColdPathLogger, PushedMessagesDrainInFifoOrder) {
+    LogRing ring;
+    for (std::uint16_t i = 0; i < 8; ++i) {
+        ASSERT_TRUE(log_hot(ring, LogMessage{i, 0, i, 2u * i, 3u * i}));
+    }
+    LogMessage out;
+    for (std::uint16_t i = 0; i < 8; ++i) {
+        ASSERT_TRUE(ring.pop(out));
+        EXPECT_EQ(out.tag, i);
+        EXPECT_EQ(out.a, i);
+        EXPECT_EQ(out.b, 2u * i);
+        EXPECT_EQ(out.c, 3u * i);
+    }
+}
+
+// (57) T15 backpressure criterion: when the log ring is full, log_hot returns
+// false (drop) instead of blocking, and the caller owns the drop counter as
+// plain producer-local state (Option A — no atomic, log_hot stays stateless).
+// Once the cold side drains a slot, the hot path catches up. This is a guard
+// test over existing ring semantics (push already reports full), not new code.
+TEST(ColdPathLogger, FullRingDropsAndCountsThenCatchesUp) {
+    LogRing ring;
+    // Fill every slot: each push must land.
+    for (std::uint64_t i = 0; i < LOG_RING_M; ++i) {
+        ASSERT_TRUE(log_hot(ring, LogMessage{1, 0, i, 0, 0}));
+    }
+    // Ring is full: further pushes drop. The caller counts them (non-atomic).
+    std::uint64_t drops = 0;
+    for (int i = 0; i < 100; ++i) {
+        if (!log_hot(ring, LogMessage{1, 0, 0, 0, 0})) ++drops;
+    }
+    EXPECT_EQ(drops, 100u);
+    // Cold side drains one slot -> the hot path can enqueue again (catch up).
+    LogMessage out;
+    ASSERT_TRUE(ring.pop(out));
+    EXPECT_TRUE(log_hot(ring, LogMessage{2, 0, 42, 0, 0}));
+}
+
+// (58) T15 cold-render criterion: the cold side reconstructs human-readable text
+// from the tag + numeric payloads ONLY (no string ever crossed the ring). A gap
+// message decodes its tag name and both sequence numbers.
+TEST(ColdPathLogger, RendersGapMessageFromTagAndNumbers) {
+    ColdPathLogger logger;
+    const std::string line = logger.render(LogMessage{
+        static_cast<std::uint16_t>(LogTag::SeqGap), 0, /*expected=*/7, /*got=*/12, 0});
+    EXPECT_NE(line.find("GAP"), std::string::npos);
+    EXPECT_NE(line.find("7"), std::string::npos);
+    EXPECT_NE(line.find("12"), std::string::npos);
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
