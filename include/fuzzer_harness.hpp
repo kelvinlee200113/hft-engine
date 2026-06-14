@@ -77,7 +77,14 @@ struct ReplayReport {
     Fingerprint   final_state;         // replay's resulting book (for cross-checks)
 };
 
-class FuzzerHarness {
+// T22: the harness is templated on the book type so the meta-test (T23) can
+// run generation against a deliberately-broken book WITHOUT a vtable in the
+// hot path -- add_order/cancel_order are non-virtual, so a base pointer would
+// statically dispatch to the correct LimitOrderBook version; a template binds
+// the broken type at compile time instead. The alias below keeps every
+// existing caller (`FuzzerHarness`) unchanged.
+template <class Book = LimitOrderBook>
+class FuzzerHarnessT {
 public:
     // Full-sweep FLOOR cadence. A sweep costs O(live orders) -- it re-walks
     // every node ((i), (vi)) -- so a fixed interval drowns the fuzzer once the
@@ -159,8 +166,8 @@ public:
     // index 0 is possible, so callers assert "diverged somewhere", not "at 0".
     static ReplayReport lockstep(std::uint64_t seed_a, std::uint64_t seed_b,
                                  std::uint64_t iters, PhaseWeights weights = {}) {
-        FuzzerHarness a(seed_a, weights);
-        FuzzerHarness b(seed_b, weights);
+        FuzzerHarnessT a(seed_a, weights);
+        FuzzerHarnessT b(seed_b, weights);
         FuzzResult ra{};
         FuzzResult rb{};
         ReplayReport rep{};
@@ -190,10 +197,10 @@ public:
         return rep;
     }
 
-    explicit FuzzerHarness(std::uint64_t seed, PhaseWeights weights = {})
+    explicit FuzzerHarnessT(std::uint64_t seed, PhaseWeights weights = {})
         : seed_(seed),
           rng_(seed),
-          book_(std::make_unique<LimitOrderBook>()),
+          book_(std::make_unique<Book>()),
           live_(POOL_CAPACITY),  // pre-sized ONCE; the fuzz loop never allocates
           weights_(weights) {
         assert(weights.boundary + weights.exhaust + weights.churn +
@@ -260,6 +267,48 @@ public:
         return f;
     }
 
+    // ---- T22 shrinker (delta-debugging) ------------------------------------
+    //
+    // KEY INSIGHT: you cannot shrink a SEED. Dropping an op shifts every
+    // `rng_() % live_count_` draw after it, so the generated trace is not
+    // stable under deletion. So we shrink the CONCRETE op trace: record the
+    // actual Op list, then replay that list DIRECTLY against a fresh book
+    // (replay_trace), bypassing generation entirely. Delta-debugging then
+    // drops ops and keeps any subset that still trips the SAME invariant.
+    //
+    // Returns the minimal reproducer (and dumps it to stderr). The PRD sketch
+    // typed this `void`; returning the trace lets the meta-test (T23) assert
+    // the <=16-op bound directly.
+    static std::vector<Op> shrink(std::uint64_t seed,
+                                  std::uint64_t failing_iteration,
+                                  PhaseWeights weights = {}) {
+        std::vector<Op> trace = record(seed, failing_iteration, weights);
+        const char* want = replay_trace(trace);
+        if (want == nullptr) {
+            // The concrete replay must reproduce what generation caught, or
+            // there is nothing honest to minimize. (Generation may catch a
+            // bug via a ledger-relative invariant like (v) that replay sees
+            // as its root-cause twin (ii') -- both fire on the same op.)
+            std::fprintf(stderr,
+                         "SHRINK: concrete replay did not reproduce the "
+                         "failure for seed=%llu iter=%llu\n",
+                         static_cast<unsigned long long>(seed),
+                         static_cast<unsigned long long>(failing_iteration));
+            return trace;
+        }
+        std::vector<Op> minimal = ddmin(std::move(trace), want);
+        dump(minimal, want);
+        return minimal;
+    }
+
+    // Replay a CONCRETE op trace against a fresh book, returning the first
+    // invariant it trips (or nullptr if clean). Static entry point; the
+    // instance does the work so it can reuse check_level/check_full.
+    static const char* replay_trace(const std::vector<Op>& trace) {
+        FuzzerHarnessT h(0);  // fresh book; seed is unused -- no generation here
+        return h.run_trace(trace);
+    }
+
 private:
     enum class Phase { Boundary, Exhaust, Churn, Random };
 
@@ -307,7 +356,7 @@ private:
     // has a real previous best to land on; when the spread is too tight
     // (best_bid+1 == best_ask) the op skips rather than cross. Pure phase.
     const char* step_churn(Op& op, FuzzResult& r) {
-        LimitOrderBook& book = *book_;
+        Book& book = *book_;
         if (churn_cancel_next_) {  // second half of a pair: kill our add
             churn_cancel_next_ = false;
             return exec_cancel_at(op, r, live_count_ - 1);
@@ -381,7 +430,7 @@ private:
     }
 
     const char* exec_add(Op& op, FuzzResult& r, bool inject_bad = true) {
-        LimitOrderBook& book = *book_;
+        Book& book = *book_;
         const Side side = (rng_() & 1u) ? Side::Bid : Side::Ask;
         // Legal = the crossing check cannot fire. Sentinels widen these to the
         // full axis when the other side is empty (NO_ASK=1024, NO_BID=-1).
@@ -399,7 +448,7 @@ private:
     // draw a price above and delegate here.
     const char* exec_add_at(Op& op, FuzzResult& r, Side side, int px,
                             bool inject_bad) {
-        LimitOrderBook& book = *book_;
+        Book& book = *book_;
         const auto qty = static_cast<std::int32_t>(
             1 + draw_below(LimitOrderBook::QTY_MAX));
         const bool dup =
@@ -424,7 +473,7 @@ private:
     }
 
     const char* exec_cancel(Op& op, FuzzResult& r) {
-        LimitOrderBook& book = *book_;
+        Book& book = *book_;
         if (draw_below(BAD_INPUT_ONE_IN) == 0) {
             // ids >= next_id_ have never been issued at this moment.
             const OrderId id = next_id_ + 1 + draw_below(1u << 20);
@@ -443,7 +492,7 @@ private:
     // pick their own victims (e.g. boundary's tail window); the random phase
     // picks uniformly above.
     const char* exec_cancel_at(Op& op, FuzzResult& r, std::size_t pick) {
-        LimitOrderBook& book = *book_;
+        Book& book = *book_;
         const OrderId   id   = live_[pick];
         // Capture the node's level BEFORE the cancel destroys it -- (i') needs
         // to know which level to re-sum afterwards.
@@ -466,7 +515,7 @@ private:
     // ---- cheap invariants: every op, O(1) or scoped to touched state -------
 
     const char* check_cheap(const Op& op) {
-        const LimitOrderBook& book = *book_;
+        const Book& book = *book_;
         // (iv) cached best ordering whenever both sides exist.
         const int bb = book.best_bid_cached();
         const int ba = book.best_ask_cached();
@@ -548,7 +597,7 @@ private:
     // ---- full-sweep invariants: every 1024 ops ------------------------------
 
     const char* check_full() const {
-        const LimitOrderBook& book = *book_;
+        const Book& book = *book_;
         // (iii) cache vs scan oracle, BOTH sides -- non-negotiable (spec).
         if (book.best_bid_cached() != book.best_bid_scan()) {
             return "(iii) best_bid_cached != scan_best(Bid)";
@@ -588,6 +637,159 @@ private:
         return nullptr;
     }
 
+    // ---- T22 shrinker internals --------------------------------------------
+
+    // Re-run generation from the seed, capturing the concrete op at every
+    // index through `upto` (inclusive). Same step_iter sequence as run(), so
+    // the captured ops are exactly what the original failing run executed.
+    static std::vector<Op> record(std::uint64_t seed, std::uint64_t upto,
+                                  PhaseWeights weights) {
+        FuzzerHarnessT  h(seed, weights);
+        std::vector<Op> trace;
+        trace.reserve(static_cast<std::size_t>(upto) + 1);
+        FuzzResult r{};
+        r.clean = true;
+        r.seed  = seed;
+        for (std::uint64_t i = 0; i <= upto; ++i) {
+            Op op{};
+            const bool ok = h.step_iter(i, r, op);
+            trace.push_back(op);
+            if (!ok) break;  // recorded the failing op; stop
+        }
+        return trace;
+    }
+
+    // Apply ONE recorded op to book_ exactly as recorded; return the book's
+    // actual boolean result. Skipped ops (kind == nullptr: empty legal price
+    // range at record time) leave the book untouched.
+    bool apply_op(const Op& op) {
+        if (op.kind == nullptr) return true;
+        const bool is_add = std::strcmp(op.kind, "add") == 0 ||
+                            std::strcmp(op.kind, "dup-add") == 0;
+        return is_add ? book_->add_order(op.side, op.price_idx, op.qty, op.id)
+                      : book_->cancel_order(op.id);
+    }
+
+    // The result a correct book MUST return for this op kind. add / known-
+    // cancel succeed; dup-add / unknown-cancel are rejected.
+    static bool expected_return(const Op& op) {
+        return std::strcmp(op.kind, "add") == 0 ||
+               std::strcmp(op.kind, "cancel") == 0;
+    }
+
+    // Invariant check for a REPLAYED op. Book-internal invariants ((iv), (i'))
+    // hold regardless of trace mutation, so they always run. Op-relative
+    // checks ((ii'), field/probe) only apply when the op behaved as recorded:
+    // a reduced trace can turn a real add into a crossing reject or a real
+    // duplicate into a fresh id, and those mismatches are trace artifacts, not
+    // bugs -- skip them rather than false-alarm.
+    const char* check_replay(const Op& op, bool actual) {
+        const Book& book = *book_;
+        const int   bb   = book.best_bid_cached();
+        const int   ba   = book.best_ask_cached();
+        if (bb != LimitOrderBook::NO_BID && ba != LimitOrderBook::NO_ASK &&
+            bb >= ba) {
+            return "(iv) best_bid_cached >= best_ask_cached";
+        }
+        if (op.kind == nullptr) return nullptr;
+        const bool as_recorded = (actual == expected_return(op));
+        if (op.touched_level && as_recorded) {
+            const char* bad = check_level(op.side, op.price_idx);
+            if (bad != nullptr) return bad;
+        }
+        if (op.check_id && as_recorded) {
+            const auto found = book.debug_find(op.id);
+            if (op.expect_present) {
+                if (!found.has_value()) {
+                    return "(ii') touched id missing from index";
+                }
+                if ((*found)->id != op.id) {
+                    return "(ii') index handle id mismatch";
+                }
+                if (op.verify_fields &&
+                    ((*found)->qty != op.qty ||
+                     (*found)->price_idx != op.price_idx ||
+                     (*found)->side != op.side)) {
+                    return "(ii') node fields differ from the add that made them";
+                }
+                if (book.debug_probe_length(op.id) > PROBE_LIMIT) {
+                    return "(vii) probe length > PROBE_LIMIT on touched id";
+                }
+            } else if (found.has_value()) {
+                return "(ii') cancelled/unknown id still resolves";
+            }
+        }
+        return nullptr;
+    }
+
+    // Drive a concrete trace through book_ (fresh), checking after every op.
+    const char* run_trace(const std::vector<Op>& trace) {
+        std::uint64_t applied = 0;
+        for (const Op& op : trace) {
+            const bool  actual = apply_op(op);
+            const char* bad    = check_replay(op, actual);
+            ++applied;
+            if (bad == nullptr && applied % INVARIANT_FULL_SWEEP_FLOOR == 0) {
+                bad = check_full();
+            }
+            if (bad != nullptr) return bad;
+        }
+        return check_full();  // final sweep regardless of length
+    }
+
+    // Does this candidate trace still trip the SAME invariant we are shrinking
+    // toward? Requiring the exact invariant string keeps ddmin from "shrinking"
+    // into a different failure.
+    static bool triggers(const std::vector<Op>& cand, const char* want) {
+        const char* got = replay_trace(cand);
+        return got != nullptr && std::strcmp(got, want) == 0;
+    }
+
+    // Zeller-style delta-debugging: at each granularity, try removing one
+    // chunk; if the remainder still triggers, keep it and coarsen; otherwise
+    // refine (double the chunk count) until chunk size 1. Converges to a
+    // 1-minimal trace. Deterministic: replay_trace draws no randomness.
+    static std::vector<Op> ddmin(std::vector<Op> trace, const char* want) {
+        std::size_t n = 2;
+        while (trace.size() >= 2) {
+            const std::size_t chunk =
+                std::max<std::size_t>(1, trace.size() / n);
+            bool reduced = false;
+            for (std::size_t start = 0; start < trace.size(); start += chunk) {
+                std::vector<Op> cand;
+                cand.reserve(trace.size());
+                for (std::size_t k = 0; k < trace.size(); ++k) {
+                    if (k < start || k >= start + chunk) cand.push_back(trace[k]);
+                }
+                if (cand.size() < trace.size() && triggers(cand, want)) {
+                    trace   = std::move(cand);
+                    n       = std::max<std::size_t>(n - 1, 2);
+                    reduced = true;
+                    break;
+                }
+            }
+            if (!reduced) {
+                if (n >= trace.size()) break;
+                n = std::min(trace.size(), n * 2);
+            }
+        }
+        return trace;
+    }
+
+    // Human-readable failure report (spec): one line per surviving op.
+    static void dump(const std::vector<Op>& trace, const char* want) {
+        std::fprintf(stderr, "SHRINK minimal=%zu ops invariant=\"%s\"\n",
+                     trace.size(), want);
+        for (std::size_t i = 0; i < trace.size(); ++i) {
+            const Op& op = trace[i];
+            std::fprintf(stderr,
+                         "  [%zu] %-14s side=%s px=%d qty=%d id=%llu\n", i,
+                         op.kind != nullptr ? op.kind : "(skipped)",
+                         op.side == Side::Bid ? "bid" : "ask", op.price_idx,
+                         op.qty, static_cast<unsigned long long>(op.id));
+        }
+    }
+
     // T20: op-sequence equality at one index -- the "identical op sequence"
     // the replay contract checks. kind is a string literal, NULL on a skipped
     // op (empty legal price range); compare it null-safely so two skips match.
@@ -614,7 +816,7 @@ private:
 
     std::uint64_t                   seed_;
     std::mt19937_64                 rng_;
-    std::unique_ptr<LimitOrderBook> book_;  // ~3.3 MB -> heap, not stack
+    std::unique_ptr<Book>           book_;  // ~3.3 MB -> heap, not stack
     std::vector<OrderId>            live_;  // swap-and-pop ledger of live ids
     std::size_t                     live_count_ = 0;
     OrderId                         next_id_    = 1;  // ids >= next_id_ never issued
@@ -623,3 +825,7 @@ private:
     std::uint64_t                   ops_since_sweep_ = 0;
     bool                            churn_cancel_next_ = false;
 };
+
+// The production harness: every existing caller (gtest, hft_fuzz, T20 replay)
+// uses this name unchanged. T23 instantiates FuzzerHarnessT<BuggyLOB> directly.
+using FuzzerHarness = FuzzerHarnessT<LimitOrderBook>;
