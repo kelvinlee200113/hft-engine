@@ -9,6 +9,7 @@
 #include "order_index.hpp"
 #include "order_pool.hpp"
 #include "price_level.hpp"
+#include "sequence_tracker.hpp"
 #include "spsc_ring.hpp"
 
 #include <gtest/gtest.h>
@@ -920,6 +921,92 @@ TEST(MarketDataSim, SeqAndOrderIdAreIndependentMonotonicCounters) {
     }
     EXPECT_GT(adds, 0);
     EXPECT_LT(next_add_id, static_cast<OrderId>(N));  // cancels advanced seq, not ids
+}
+
+// (51) T14 tracer bullet: in strict mode, N strictly in-order events
+// (seq = 0,1,2,...) all classify as Process; neither integrity counter moves.
+// This is the clean-path baseline the gap/dup detection is measured against.
+TEST(SequenceTracker, CleanInOrderStreamAllProcess) {
+    SequenceTracker tracker(/*strict=*/true);
+    constexpr std::uint64_t N = 10000;
+    for (std::uint64_t s = 0; s < N; ++s) {
+        EXPECT_EQ(tracker.classify(s), SequenceTracker::Action::Process)
+            << "in-order seq " << s << " should Process";
+    }
+    EXPECT_EQ(tracker.gap_count(), 0u);
+    EXPECT_EQ(tracker.dup_count(), 0u);
+    EXPECT_EQ(tracker.expected_seq(), N);  // advanced once per processed event
+}
+
+// (52) T14 criterion 2: a duplicate (seq < expected) classifies as DropDuplicate,
+// bumps dup_count_, and — driven through the owner-thread apply contract — leaves
+// the LimitOrderBook untouched. Pins "drop means the book never sees the event."
+TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
+    LimitOrderBook  book;
+    SequenceTracker tracker(/*strict=*/false);
+
+    // Owner-thread contract: apply to the book only when the tracker permits.
+    auto feed = [&](const MarketEvent& e) {
+        switch (tracker.classify(e.seq)) {
+            case SequenceTracker::Action::Process:
+            case SequenceTracker::Action::Gap:  // gap-tolerant: still applied
+                if (e.op == MarketOp::Add)
+                    book.add_order(e.side, e.price_idx, e.qty, e.order_id);
+                else
+                    book.cancel_order(e.order_id);
+                break;
+            case SequenceTracker::Action::DropDuplicate:
+                break;  // dropped: the book must not see it
+        }
+    };
+
+    // seq 0: a real Add at price 100, qty 5 on the bid.
+    feed(MarketEvent{0, 0, 5, 100, MarketOp::Add, Side::Bid});
+    ASSERT_EQ(book.best_bid_cached(), 100);
+    ASSERT_EQ(book.mirror_qty(Side::Bid, 100), 5);
+
+    // seq 0 again: a stale duplicate that, if applied, would add qty at 200.
+    feed(MarketEvent{0, 1, 7, 200, MarketOp::Add, Side::Bid});
+
+    EXPECT_EQ(tracker.dup_count(), 1u);
+    EXPECT_EQ(tracker.expected_seq(), 1u);          // dup does not advance expected
+    EXPECT_EQ(book.best_bid_cached(), 100);         // book untouched
+    EXPECT_EQ(book.mirror_qty(Side::Bid, 200), 0);  // phantom add never happened
+}
+
+// (53) T14 criterion 3 (gap-tolerant): a forward jump (seq > expected) classifies
+// as Gap, bumps gap_count_, and advances expected_seq_ to seq+1 so the stream
+// resumes after the missed window.
+TEST(SequenceTracker, GapTolerantCountsAndResumesAfterMissedWindow) {
+    SequenceTracker tracker(/*strict=*/false);
+    ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
+    EXPECT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);      // skips 1..4
+    EXPECT_EQ(tracker.gap_count(), 1u);
+    EXPECT_EQ(tracker.dup_count(), 0u);
+    EXPECT_EQ(tracker.expected_seq(), 6u);  // seq + 1, NOT seq
+}
+
+// (54) T14 criterion 3 (strict): the same forward jump is flagged Gap and counted,
+// but expected_seq_ is NOT advanced — strict mode signals the caller to stop the
+// run rather than skip forward over the missed window.
+TEST(SequenceTracker, StrictGapFlagsAndCountsButDoesNotAdvance) {
+    SequenceTracker tracker(/*strict=*/true);
+    ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
+    EXPECT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);
+    EXPECT_EQ(tracker.gap_count(), 1u);
+    EXPECT_EQ(tracker.expected_seq(), 1u);  // frozen: strict does not skip forward
+}
+
+// (55) T14 criterion 4 (off-by-one guard): in gap-tolerant mode, after a gap sets
+// expected = seq+1, the event AT seq+1 must Process, not re-flag as a gap. Guards
+// the advance arithmetic (seq+1 vs seq).
+TEST(SequenceTracker, PostGapContinuationProcessesNextSeq) {
+    SequenceTracker tracker(/*strict=*/false);
+    ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
+    ASSERT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);      // expected -> 6
+    EXPECT_EQ(tracker.classify(6), SequenceTracker::Action::Process);  // in-order again
+    EXPECT_EQ(tracker.gap_count(), 1u);     // no second gap
+    EXPECT_EQ(tracker.expected_seq(), 7u);
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
