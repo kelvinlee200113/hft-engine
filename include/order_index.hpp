@@ -75,6 +75,11 @@ public:
                 slot.handle = handle;
                 slot.state  = SlotState::Occupied;
                 ++active_count_;
+                // T17 health gauge: this insert walked `steps` hops past home,
+                // so its probe length is steps+1. erase only ever shortens
+                // chains (backward-shift slides toward home), so the all-time
+                // worst probe is always born here -> a high-water mark suffices.
+                if (steps + 1 > max_probe_) max_probe_ = steps + 1;
                 return true;
             }
             if (slot.id == id) {
@@ -147,6 +152,10 @@ public:
 
     std::size_t active_count() const { return active_count_; }
 
+    // T17: peak probe length ever seen at insert (high-water mark, never
+    // decreases). A clog that later clears is still worth reporting.
+    std::size_t max_probe_length() const { return max_probe_; }
+
     // Full-sweep oracle (T18 invariant vi): visit every Occupied slot until
     // the visitor returns false. Returns true iff every visitor call did.
     // O(Capacity) -- full-sweep cadence only, never per-op.
@@ -201,4 +210,5 @@ private:
 
     Slot*       slots_;             // ctor-allocated slab; never resized
     std::size_t active_count_ = 0;  // sole live count: +1 insert, -1 erase
+    std::size_t max_probe_    = 0;  // T17 high-water mark: peak probe at insert
 };

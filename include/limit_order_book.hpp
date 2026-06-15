@@ -171,6 +171,7 @@ public:
         return index_.probe_length(id);
     }
     std::size_t index_active_count() const { return index_.active_count(); }
+    std::size_t index_max_probe() const { return index_.max_probe_length(); }
     const OrderPool& pool() const { return pool_; }
     template <class Fn>
     bool debug_for_each_live(Fn&& fn) const {

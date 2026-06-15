@@ -54,7 +54,14 @@ struct EngineResult {
     std::uint64_t dup_count          = 0;  // T2: SequenceTracker duplicates
     std::uint64_t log_drops          = 0;  // T2: log_hot returned false (Option A)
     std::size_t   rejected_crossings = 0;  // book: crossing add_orders bounced
+    std::uint64_t stats_lines        = 0;  // T3: Stats messages rendered
+    std::uint64_t summary_lines      = 0;  // T3: Summary messages rendered
 };
+
+// T17: emit one stats snapshot every this many processed events. Event-counted
+// window (not time-based): the per-event cost is a counter bump + compare, and
+// we read the clock exactly once per window to derive ops/sec.
+inline constexpr std::uint64_t STATS_INTERVAL = 1u << 16;  // 65536
 
 class Engine {
 public:
@@ -126,6 +133,8 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
         pin_to_core(1);
         std::uint64_t received = 0;
         std::uint64_t log_drops = 0;
+        std::uint64_t since_stats = 0;                       // events this window
+        auto last_tick = std::chrono::steady_clock::now();   // window start
         while (true) {
             MarketEvent ev;
             if (market->pop(ev)) {
@@ -150,6 +159,34 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                         ++log_drops;
                     }
                 }
+                // T17 stats tick: once per STATS_INTERVAL processed events,
+                // snapshot book/index health into one bit-packed Stats message.
+                // One steady_clock read per window keeps the hot path cheap.
+                if (++since_stats >= STATS_INTERVAL) {
+                    since_stats = 0;
+                    const auto now = std::chrono::steady_clock::now();
+                    const std::uint64_t ns = static_cast<std::uint64_t>(
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            now - last_tick).count());
+                    last_tick = now;
+                    const std::uint64_t ops =
+                        ns ? STATS_INTERVAL * 1'000'000'000ull / ns : 0;
+                    // b: two signed int32 halves (NO_BID=-1 sign-extends back).
+                    const std::uint64_t b =
+                        static_cast<std::uint32_t>(book->best_bid_cached()) |
+                        (static_cast<std::uint64_t>(static_cast<std::uint32_t>(
+                             book->best_ask_cached())) << 32);
+                    // c: three 21-bit lanes; mask confines each to its lane.
+                    const std::uint64_t c =
+                        (static_cast<std::uint64_t>(book->pool().acquired_count()) & 0x1FFFFFull) |
+                        ((static_cast<std::uint64_t>(book->index_active_count()) & 0x1FFFFFull) << 21) |
+                        ((static_cast<std::uint64_t>(book->index_max_probe()) & 0x1FFFFFull) << 42);
+                    if (!log_hot(*logr, LogMessage{
+                            static_cast<std::uint16_t>(LogTag::Stats),
+                            0, ops, b, c})) {
+                        ++log_drops;
+                    }
+                }
                 ++received;
                 continue;
             }
@@ -157,6 +194,17 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                 break;  // empty AND producer done -> nothing left
             }
         }
+        // T17 shutdown summary: two messages of unbounded counters (NOT packed
+        // -- each gets full 64-bit slots). Pushed BEFORE consuming_done so T3
+        // can never break the drain before rendering them; spin-push so neither
+        // is lost to a transiently-full ring (lossless, like T1's producer).
+        const LogMessage summ0{static_cast<std::uint16_t>(LogTag::Summary), 0,
+                               book->rejected_crossings(), log_drops,
+                               tracker.gap_count()};
+        const LogMessage summ1{static_cast<std::uint16_t>(LogTag::Summary), 1,
+                               tracker.dup_count(), book->index_max_probe(), 0};
+        while (!log_hot(*logr, summ0)) { /* full: spin, lossless */ }
+        while (!log_hot(*logr, summ1)) { /* full: spin, lossless */ }
         consuming_done.store(true, std::memory_order_release);
         r.events_received    = received;
         r.gap_count          = tracker.gap_count();
@@ -176,6 +224,13 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
             if (logr->pop(msg)) {
                 std::fputs(logger.render(msg).c_str(), stderr);
                 std::fputc('\n', stderr);
+                // T17: tally what we rendered, by tag. T3 is the sole writer of
+                // these fields and they're read only after join -> race-free.
+                if (static_cast<LogTag>(msg.tag) == LogTag::Stats) {
+                    ++r.stats_lines;
+                } else if (static_cast<LogTag>(msg.tag) == LogTag::Summary) {
+                    ++r.summary_lines;
+                }
                 continue;
             }
             if (consuming_done.load(std::memory_order_acquire)) {

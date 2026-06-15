@@ -1085,4 +1085,17 @@ TEST(Engine, EndToEndSmokeDeliversEveryEventLossless) {
     EXPECT_LT(r.rejected_crossings, N / 100);   // documented <1% bound
 }
 
+// --- T17: stats tick + shutdown counter dump -------------------------------
+
+// (60) T17 acceptance smoke: while the pipeline runs, T2 periodically packs a
+// stats snapshot into the log ring; at shutdown it pushes a two-message counter
+// summary. T3 renders both and tallies how many of each it produced. A 1M-event
+// run must tick at least once and emit exactly the two summary lines.
+TEST(Engine, EmitsPeriodicStatsAndShutdownSummary) {
+    Engine engine(/*seed=*/42, /*strict=*/true);
+    EngineResult r = engine.run(1'000'000);
+    EXPECT_GE(r.stats_lines, 1u);    // tick fired, T3 rendered it
+    EXPECT_EQ(r.summary_lines, 2u);  // two-message shutdown summary
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
