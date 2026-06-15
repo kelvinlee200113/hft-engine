@@ -5,6 +5,7 @@
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
 #include "bench_harness.hpp"
+#include "bench_techniques.hpp"
 #include "cold_path_logger.hpp"
 #include "engine.hpp"
 #include "limit_order_book.hpp"
@@ -1180,6 +1181,98 @@ TEST(Harness, BootstrapSpeedupGatedWhenBaselineBelowFloor) {
     SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/200.0);
     EXPECT_FALSE(s.significant);
 }
+
+// --- T26 technique kernels: variant equivalence (CI gate, portable) ---------
+// The benchmark NUMBERS live in bench_results.md (VM-only, environment-
+// dependent). What CI locks here is the invariant that an optimization must not
+// change the ANSWER, only the speed: baseline and optimized variants of each
+// technique must agree on every input.
+
+// (b) ring wrap: constexpr MASK (seq & (N-1)) must equal runtime seq % N for
+// all sequence numbers, including past the 32-bit and N boundaries.
+TEST(TechniqueB, MaskAndModuloAgreeAcrossWraps) {
+    constexpr std::size_t N = 1024;  // power of two (SPSC ring invariant)
+    for (std::size_t s = 0; s < 200000; ++s) {
+        EXPECT_EQ((ring_wrap<WrapMode::Mask>(s, N)),
+                  (ring_wrap<WrapMode::Modulo>(s, N)));
+    }
+}
+
+// (c) branch hints steer code layout, never results: hinted and unhinted
+// variants must sum a mixed hot/cold stream identically.
+TEST(TechniqueC, HintedAndUnhintedAgreeOnMixedStream) {
+    std::vector<std::int32_t> data(50000);
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        // ~1 in 64 negative → exercises the rare cold path deterministically.
+        data[i] = (i % 64 == 0) ? -static_cast<std::int32_t>(i)
+                                : static_cast<std::int32_t>(i);
+    }
+    EXPECT_EQ((process_branch_stream<HintMode::None>(data.data(), data.size())),
+              (process_branch_stream<HintMode::Hinted>(data.data(), data.size())));
+}
+
+// (d) prefetch is a cache hint, never changes the result: prefetched and plain
+// best-bid scans must return the same index across empty / single / mixed books.
+TEST(TechniqueD, PrefetchedAndPlainScanAgree) {
+    constexpr int N = 1024;
+    std::vector<std::int32_t> qty(N, 0);
+    auto check = [&] {
+        EXPECT_EQ((scan_best_bid<PrefetchMode::None>(qty.data(), N)),
+                  (scan_best_bid<PrefetchMode::Prefetch>(qty.data(), N)));
+    };
+    check();                       // empty → -1
+    qty[700] = 5;                  // single non-empty level
+    check();
+    qty[0] = 9; qty[1023] = 3;     // edges populated
+    check();
+}
+
+// (a) the padding policy itself is the invariant: at CACHELINE = 128, the
+// aligned counters / padded slots must occupy separate cache lines, and the
+// packed variants must fit within one — this is what the false-sharing
+// benchmark toggles, and it ties back to T00's host=128 width.
+TEST(TechniqueA, PaddingPolicySeparatesLinesAtCacheline) {
+    EXPECT_EQ(CACHELINE, 128u);                            // T00 host width
+    // (a1) counters
+    EXPECT_GE(alignof(TwoCounters<true>), CACHELINE);
+    EXPECT_GE(sizeof(TwoCounters<true>), 2 * CACHELINE);   // a line each
+    EXPECT_LT(sizeof(TwoCounters<false>), CACHELINE);      // packed: same line
+    // (a2) slots
+    EXPECT_GE(alignof(PaddedSlot<true>), CACHELINE);
+    EXPECT_GE(sizeof(PaddedSlot<true>), CACHELINE);        // one full line
+    EXPECT_LT(sizeof(PaddedSlot<false>), CACHELINE);       // packed 24 B
+}
+
+// (f) the cache-OFF ring variant (UseCachedPosition=false) must stay lossless
+// and FIFO — toggling the optimization changes speed, never delivery order.
+TEST(TechniqueF, NoCacheRingIsLosslessAndFifo) {
+    SPSCRingBuffer<int, 4, /*UseCachedPosition=*/false> ring;
+    int out = -1;
+    EXPECT_FALSE(ring.pop(out));            // empty
+    for (int v : {10, 20, 30, 40}) EXPECT_TRUE(ring.push(v));  // fill to capacity 4
+    EXPECT_FALSE(ring.push(50));            // full -> reject
+    EXPECT_TRUE(ring.pop(out)); EXPECT_EQ(out, 10);
+    EXPECT_TRUE(ring.pop(out)); EXPECT_EQ(out, 20);
+    EXPECT_TRUE(ring.push(50));             // space freed -> tail wraps
+    EXPECT_TRUE(ring.pop(out)); EXPECT_EQ(out, 30);
+    EXPECT_TRUE(ring.pop(out)); EXPECT_EQ(out, 40);
+    EXPECT_TRUE(ring.pop(out)); EXPECT_EQ(out, 50);
+    EXPECT_FALSE(ring.pop(out));            // empty again
+}
+
+// (e) NEON vectorization must not change the answer: the vcgtq_s32 lane-count
+// must equal the scalar count over a deterministic pos/zero/neg mix. ARM-only.
+#if defined(__aarch64__)
+TEST(TechniqueE, NeonAndScalarDepthCountAgree) {
+    constexpr int N = 1024;  // multiple of 4
+    std::vector<std::int32_t> qty(N);
+    for (int i = 0; i < N; ++i) {
+        qty[i] = (i % 3 == 0) ? 0 : (i % 3 == 1 ? i : -i);  // pos / zero / neg
+    }
+    EXPECT_EQ((count_nonempty_levels<SimdMode::Scalar>(qty.data(), N)),
+              (count_nonempty_levels<SimdMode::Neon>(qty.data(), N)));
+}
+#endif  // __aarch64__
 
 // (68) Hardware smoke: the real virtual counter must advance, cntfrq must be
 // sane, and the batch-aggregate glue must produce a positive, finite per-op ns

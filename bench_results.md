@@ -20,7 +20,104 @@ claims are made from it (see CONTEXT.md "Relative Benchmark").
 
 ## Technique results — virtual-counter harness (T26)
 
-_Populated by T26 (six-technique benchmarks). Each row declares its timing mode and either a CI-passing speedup (with CI bounds shown) or the "no measurable impact" wording — never a bare number._
+Each row declares its timing mode and either a CI-passing speedup (with bootstrap
+95% CI bounds) or the "no measurable impact in this VM environment" wording —
+never a bare number. Variants live in one source per technique
+(`include/bench_techniques.hpp`), toggled by template parameter; the driver is
+`src/bench_techniques.cpp` (target `hft_bench_tech`). Regenerate: `./build/hft_bench_tech`.
+
+| Technique | Mode | Baseline (ns/op) | Optimized (ns/op) | Speedup (bootstrap 95% CI) |
+|---|---|---|---|---|
+| (a1) false sharing: packed → `alignas(128)` counters | batch-aggregate (2-thread) | 3.51 | 0.928 | **3.78× (95% CI 3.66–3.93)** |
+| (a2) false sharing: packed 24 B → 128 B padded slots | batch-aggregate (2-thread) | 0.289 | 0.165 | **1.75× (95% CI 1.69–1.82)** (intermittent — see note) |
+| (b) ring wrap: `%N` → `&(N-1)` | batch-aggregate | 0.548 | 0.269 | **2.04× (95% CI 1.90–2.17)** |
+| (c) branch hints: none → `[[likely]]/[[unlikely]]` | batch-aggregate | 0.299 | 0.285 | no measurable impact in this VM environment |
+| (d) prefetch: none → `__builtin_prefetch` | batch-aggregate | 102 | 95 | no measurable impact in this VM environment (borderline) |
+| (e) NEON: scalar → `vcgtq_s32` | batch-aggregate | 82 | 82 | no measurable impact in this VM environment (borderline) |
+| (f) cached-position under contention: off → on | batch-aggregate (2-thread) | 42.7 | 3.11 | **13.7× (95% CI 13.4–14.1)** |
+
+All numbers are real output of `./build/hft_bench_tech` on the VM (g++ 15, `-O3
+-march=native`, M4 under UTM); regenerate with that binary. The three 2-thread
+benchmarks (a1, a2, f) pin producer/consumer to separate cores (`spawn_pinned`,
+Linux `pthread_setaffinity_np`) so the contention signal is reproducible rather
+than scheduler-dependent.
+
+**Cache-line width (guest-vs-host disclosure).** (a) is measured at
+`CACHELINE = 128` — the Apple M4 host effective L1 line (T00). The Ubuntu arm64
+guest's own probe reports 64; we pad to the **host** width, never the guest's
+report, because the silicon executing the code is the host's. Padding to 64
+would leave the counters straddling a single 128-B host line and false-share
+anyway. `TechniqueA.PaddingPolicySeparatesLinesAtCacheline` asserts the aligned
+layout actually separates the counters/slots by ≥ 128 B; if T00's host width
+were ever re-measured ≠ 128, this benchmark's padding policy must be re-derived
+before the numbers can be quoted.
+
+Notes:
+
+- **(a1)** Two `std::atomic<uint64_t>` counters, each hammered with relaxed
+  `fetch_add` by its own pinned thread. Packed (adjacent) → both on one 128-B
+  line, so each RMW steals exclusive ownership from the other core (false
+  sharing); `alignas(128)` → a line each, no contention. Robust **3.78×** across
+  runs — the cleanest demonstration of why the ring pads `producer_seq_` /
+  `consumer_seq_`.
+- **(a2)** Two threads each write their own 24-B slot in a 2-slot array. Packed →
+  both slots share a line; padded to 128 B → separate lines. **~1.75× when the
+  contention materializes, but intermittent:** ~1 run in 3 the packed baseline
+  collapses to the padded level (a single-location `volatile` store is cheap
+  enough that line ownership can settle). The robust, headline false-sharing
+  number is (a1); (a2) is reported as a family member with this honest caveat.
+- **(b)** The `%N` baseline sources its modulus `n` through a `volatile` so the
+  compiler cannot constant-fold `% 1024` into a mask and erase the difference
+  under test; both variants then take the same runtime `n`, isolating divide vs
+  bitwise-AND. Per-op latency (~0.3–0.6 ns) is far below the 208 ns resolution
+  floor, so this is timed in **batch-aggregate** mode (K = 100 000 ops/batch,
+  R = 50 batches); the bootstrap CI is computed on the per-batch totals, which
+  clear the floor, and the ratio equals the per-op ratio. CI excludes 1.0 →
+  quotable.
+- **(c)** Hot/cold stream (~1 in 64 elements take the rare cold path). The hint
+  only steers code layout, not the result. CI straddles 1.0 → the honest verdict
+  is no measurable impact: the M4 branch predictor already handles a predictable
+  branch, so `[[likely]]/[[unlikely]]` buys nothing measurable here. This is a
+  legitimate outcome, not a failure.
+- **(d)** Best-bid scan over the all-zero 1024-level dense mirror (worst case:
+  full traversal, returns `NO_BID`). The spec planned per-op mode, but a single
+  full scan measured ~160 ns — *below* the 208 ns floor (the M4 retires >1
+  level/cycle), so per-op timing is not resolvable. Measured correction: switched
+  to **batch-aggregate** (K = 1000 scans/batch), where the per-scan cost is
+  ~95–112 ns and the batch totals clear the floor. **Borderline:** the prefetch
+  ratio flips run-to-run between ~0.99 (no impact) and ~1.07–1.11× (CI clears
+  1.0); it is not robustly significant, so the conservative honest verdict is no
+  measurable impact. A contiguous descending scan is already saturated by the
+  hardware prefetcher, so `__builtin_prefetch` adds little beyond instruction
+  overhead.
+- **(e)** Book-depth count (levels with qty > 0) over a mixed 1024-level mirror,
+  `vcgtq_s32` 4 lanes at a time vs a scalar loop. Same sub-floor reasoning as (d)
+  → batch-aggregate. **Borderline / within noise:** across repeated runs the
+  bootstrap CI straddled 1.0 in the majority, and when it cleared 1.0 the point
+  estimate was only ~1.01–1.12×. The conservative honest verdict is no measurable
+  impact — g++ `-O3 -march=native` already auto-vectorizes the scalar loop, so
+  hand-written NEON intrinsics add nothing reliable on top. (e) is the designated
+  cut-lever (drops before (f) if Day 5 slips); this null result is part of why.
+- **(f)** **The signature Disruptor result (core, never cut).** A producer and a
+  consumer thread are both busy, each spinning until it has transferred K = 2M
+  items through a 1024-slot ring, pinned to separate cores; the whole transfer is
+  timed (spawn→join) and per-item = total / K, batch-aggregate over R = 30
+  transfers, bootstrap on the totals. Cache **off** = a cross-core acquire-load
+  of the other side's sequence on every push/pop (~43 ns/item); cache **on** =
+  that load paid only on a cache miss (~3 ns/item). **~13.7× (CI 13.4–14.1),
+  stable across runs** (the pinned figure; unpinned runs measured higher,
+  ~15–17×, but are less reproducible). Single source:
+  `SPSCRingBuffer<T, N, UseCachedPosition>` (`include/spsc_ring.hpp`), default
+  `true` = production; the bench instantiates both. The cache-off path is still
+  fully correct (just slower), so the default-true engine path keeps its TSAN
+  ordering-oracle coverage.
+- Equivalence is CI-gated separately in `src/test.cpp`
+  (`TechniqueB.MaskAndModuloAgreeAcrossWraps`,
+  `TechniqueC.HintedAndUnhintedAgreeOnMixedStream`,
+  `TechniqueD.PrefetchedAndPlainScanAgree`, `TechniqueE.NeonAndScalarDepthCountAgree`,
+  `TechniqueF.NoCacheRingIsLosslessAndFifo`,
+  `TechniqueA.PaddingPolicySeparatesLinesAtCacheline`): each optimization changes
+  speed, never the answer.
 
 ---
 

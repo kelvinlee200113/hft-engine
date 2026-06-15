@@ -14,14 +14,22 @@
 
 #include "types.hpp"  // CACHELINE (hoisted in T08; padding keeps P/C state off shared lines)
 
-template <typename T, std::size_t N>
+// UseCachedPosition gates the Disruptor cached-sequence optimization. Default
+// true = production behavior (consult a private cache of the other side's
+// position, paying the cross-core acquire-load only on a cache miss). The
+// benchmark (T26 technique f) instantiates false to measure the contended cost
+// of always doing the acquire-load. The false path is still fully correct — it
+// just skips the cache — so the existing TSAN ordering oracle still guards the
+// default-true engine path.
+template <typename T, std::size_t N, bool UseCachedPosition = true>
 class SPSCRingBuffer {
     static_assert((N & (N - 1)) == 0, "N must be power of 2");
 
     static constexpr std::size_t MASK = N - 1;  // fast wrap: index & MASK == index % N
 
     struct alignas(CACHELINE) Slot {
-        T value;
+        T value{};  // default-init: harmless one-time cost, silences a g++
+                    // -Wmaybe-uninitialized false positive on the no-cache path
     };
 
     alignas(CACHELINE) std::atomic<std::size_t> producer_seq_{0};  // total pushes ever
@@ -39,12 +47,19 @@ public:
     bool push(const T& val) {
         // Own counter: relaxed — the producer is the only writer, sees its own writes.
         const std::size_t head = producer_seq_.load(std::memory_order_relaxed);
-        // Check the cheap private cache first. Only when it says "full" do we pay for the
-        // cross-core acquire-load of consumer_seq_ (slot-free edge: pairs with the
-        // consumer's release store, so we never overwrite a slot it is still reading).
-        if (head - cached_consumer_ >= N) {
-            cached_consumer_ = consumer_seq_.load(std::memory_order_acquire);  // rare refresh
+        if constexpr (UseCachedPosition) {
+            // Check the cheap private cache first. Only when it says "full" do we pay for the
+            // cross-core acquire-load of consumer_seq_ (slot-free edge: pairs with the
+            // consumer's release store, so we never overwrite a slot it is still reading).
             if (head - cached_consumer_ >= N) {
+                cached_consumer_ = consumer_seq_.load(std::memory_order_acquire);  // rare refresh
+                if (head - cached_consumer_ >= N) {
+                    return false;  // actually full
+                }
+            }
+        } else {
+            // No cache: pay the cross-core acquire-load of consumer_seq_ on every push.
+            if (head - consumer_seq_.load(std::memory_order_acquire) >= N) {
                 return false;  // actually full
             }
         }
@@ -59,12 +74,19 @@ public:
     bool pop(T& out) {
         // Own counter: relaxed — the consumer is the only writer.
         const std::size_t tail = consumer_seq_.load(std::memory_order_relaxed);
-        // Cheap private cache first. Only when it says "empty" do we pay for the cross-core
-        // acquire-load of producer_seq_ (data-publish edge: pairs with the producer's
-        // release store, so the slot write (A) is visible before we read the slot below).
-        if (tail == cached_producer_) {
-            cached_producer_ = producer_seq_.load(std::memory_order_acquire);  // rare refresh
+        if constexpr (UseCachedPosition) {
+            // Cheap private cache first. Only when it says "empty" do we pay for the cross-core
+            // acquire-load of producer_seq_ (data-publish edge: pairs with the producer's
+            // release store, so the slot write (A) is visible before we read the slot below).
             if (tail == cached_producer_) {
+                cached_producer_ = producer_seq_.load(std::memory_order_acquire);  // rare refresh
+                if (tail == cached_producer_) {
+                    return false;  // actually empty
+                }
+            }
+        } else {
+            // No cache: pay the cross-core acquire-load of producer_seq_ on every pop.
+            if (tail == producer_seq_.load(std::memory_order_acquire)) {
                 return false;  // actually empty
             }
         }
