@@ -12,45 +12,91 @@ connectivity. The interesting part is the systems engineering, not the trading.
 
 ## Architecture
 
-Three threads connected by lock-free single-producer/single-consumer (SPSC) rings:
+Three threads connected by two lock-free single-producer/single-consumer (SPSC) rings.
+The market-data simulator publishes events into the first ring; the order-book owner is
+the sole consumer of that ring and the sole producer into the log ring; the cold-path
+logger drains the second ring and does all formatting/I/O off the hot path.
 
 ```
- ┌──────────────────┐   ring   ┌──────────────────┐   ring   ┌──────────────────┐
+                  events ring                       log ring
+ ┌──────────────────┐  (SPSC)  ┌──────────────────┐  (SPSC)  ┌──────────────────┐
  │  market-data sim │ ───────▶ │  order-book owner│ ───────▶ │  cold-path logger│
+ │   (producer 1)   │          │ (consumer 1 /    │          │   (consumer 2)   │
+ │                  │          │  producer 2)     │          │                  │
  └──────────────────┘          └──────────────────┘          └──────────────────┘
+      thread A                      thread B                       thread C
 ```
 
 | Component | What it does |
 |-----------|--------------|
-| **SPSC ring buffer** | Header-only bounded lock-free queue. Acquire/release publication, monotonic sequence counters, cache-line padding to kill false sharing. |
+| **SPSC ring buffer** | Header-only bounded lock-free queue. Acquire/release publication, monotonic sequence counters, cache-line padding to kill false sharing, cached peer position to avoid a cross-core load per op. |
 | **Limit order book** | Single-thread-owned. Fixed-capacity bid/ask levels, an open-addressed order index with backward-shift deletion, cached best bid/ask. No matching — crossing orders are rejected. |
-| **Market-data simulator** | Generates fixed-size synthetic events into the ring. |
+| **Market-data simulator** | Generates fixed-size synthetic events into the events ring. |
 | **Cold-path logger** | Hands fixed-size log records off the hot path; formatting happens on its own thread. |
 | **Fuzzer + benchmarks** | Seeded, deterministic fuzzing with replay, plus relative microbenchmarks. |
 
-## Status
+### Order-book internals
 
-| | |
-|---|---|
-| ✅ | SPSC ring — built, optimized, unit + 1P/1C stress tests, ThreadSanitizer-clean |
-| ✅ | CMake + GoogleTest / Google Benchmark toolchain |
-| ✅ | Limit order book — add/cancel, cached best bid/ask, crossing rejection; zero heap allocation on the hot path (inspection note in `bench_results.md`) |
-| 🔜 | Simulator, logger, fuzzer, benchmarks |
+The book is single-threaded by design — all concurrency lives at the ring boundaries — so
+its internals are free to be tightly coupled for cache locality:
 
-The deterministic fuzz run length is **100M operations**, chosen by a pre-committed
-wall-clock ladder: a measured 1M-op add/cancel churn ran at ~14 ns/op on the build VM,
-extrapolating 100M ops to seconds-to-minutes, far under the 8-hour ladder threshold
-(details in `bench_results.md`).
+```
+ LimitOrderBook  (single-thread-owned)
+ ┌───────────────────────────────────────────────────────────────────────┐
+ │                                                                         │
+ │   OrderPool                 OrderIndex                                   │
+ │   ┌────────────────┐        ┌──────────────────────────┐                │
+ │   │ OrderNode[]    │        │ open-addressed slot[]     │                │
+ │   │ + free-list    │◀──────▶│ id → OrderNode*           │  custom probe; │
+ │   │ (intrusive)    │  ptr   │ backward-shift delete     │  no std::      │
+ │   └────────────────┘        │ (no tombstones)           │  unordered_map │
+ │        ▲                     └──────────────────────────┘                │
+ │        │ pool-owned nodes                                                │
+ │        │                                                                 │
+ │   PriceLevel arrays (fixed capacity)                                     │
+ │   ┌──────────────────────────┐   ┌──────────────────────────┐           │
+ │   │ bid levels [0..MAX]      │   │ ask levels [0..MAX]      │           │
+ │   │ intrusive dbl-linked FIFO│   │ intrusive dbl-linked FIFO│           │
+ │   └──────────────────────────┘   └──────────────────────────┘           │
+ │                                                                         │
+ │   Cached best bid/ask   ┌───────────────────────────────┐               │
+ │   │ best_bid_ (NO_BID=-1)  best_ask_ (NO_ASK=MAX_LEVELS) │               │
+ │   └───────────────────────────────┘                                     │
+ │   scan_best(Side) revalidates the cache in fuzz/full-sweep              │
+ │   (a validation + benchmark helper, not a hot-path call)                │
+ └───────────────────────────────────────────────────────────────────────┘
+```
 
-## Build
+`OrderPool` hands out `OrderNode`s from a preallocated array via an intrusive free-list.
+`OrderIndex` is a custom open-addressed map (no `std::unordered_map`, no `std::hash`) using
+Knuth backward-shift deletion so clusters stay contiguous and every lookup terminates.
+`PriceLevel`s are intrusive doubly-linked FIFOs over pool-owned nodes. `best_bid_`/`best_ask_`
+are cached; `scan_best(Side)` is a validation/benchmark helper that rebuilds the answer from
+the level arrays — it is **not** on the production hot path.
+
+## Build & run
+
+Fresh clone → one `cmake` configure → one build. No system packages required (see
+Dependencies):
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build -j
-./build/hft_test     # GoogleTest suite
-./build/hft_bench    # microbenchmarks
-./build/hft_fuzz     # fuzz / replay harness
 ```
+
+This produces four binaries:
+
+| Binary | What it does |
+|--------|--------------|
+| `./build/hft_main`  | Single-thread SPSC ring self-test (push-till-full / pop-till-empty FIFO check) — the smallest smoke test. |
+| `./build/hft_test`  | GoogleTest suite — book invariants, ring memory-ordering oracle, the 3-thread `Engine` pipeline, and technique-equivalence tests. |
+| `./build/hft_bench` | Google Benchmark microbenchmarks (e.g. book add/cancel churn). |
+| `./build/hft_fuzz`  | Seeded, deterministic fuzz / replay harness for the order book. |
+
+Two additional benchmark drivers back the results table below: `./build/hft_bench_meta`
+(prints the live virtual-counter timer header from the hardware registers) and
+`./build/hft_bench_tech` (the six relative technique benchmarks). Regenerate the numbers in
+`bench_results.md` from these binaries; they are never hand-edited.
 
 Or the one-liner helper: `bash b.sh` for the fast loop, `bash b.sh tsan` to add the
 ThreadSanitizer gate.
@@ -75,14 +121,55 @@ SPSC_MT_ITERS=10000000 ./build-tsan/hft_test   # heavy 10M gate
 ./build-tsan/hft_fuzz --iters=10000000         # 10M fuzz gate
 ```
 
-## Scope & honesty
+## Results
 
-This is a learning sandbox, and the framing stays deliberately honest:
+Six relative microbenchmarks, each isolating one mechanical-sympathy technique. Each row
+declares its **timing mode** and a speedup with bootstrap 95% CI (quoted only when the
+baseline clears the timer's resolution floor and the CI for the ratio excludes 1.0). Source:
+one variant per technique in `include/bench_techniques.hpp`, driver
+`src/bench_techniques.cpp` (`hft_bench_tech`).
 
-- **"Disruptor-inspired"** = the ring-buffer publication pattern (preallocated slots,
-  sequence counters, acquire/release) — not full LMAX Disruptor semantics.
-- Market data is **synthetic and in-process**, not a real feed.
-- Benchmarks are **relative** comparisons within a single machine run, environment
-  disclosed — no absolute latency claims.
+| Technique | Mode | Baseline (ns/op) | Optimized (ns/op) | Speedup (bootstrap 95% CI) |
+|---|---|---|---|---|
+| (a1) false sharing: packed → `alignas(128)` counters | batch-aggregate (2-thread) | 3.51 | 0.928 | **3.78× (CI 3.66–3.93)** |
+| (a2) false sharing: packed 24 B → 128 B padded slots | batch-aggregate (2-thread) | 0.289 | 0.165 | **1.75× (CI 1.69–1.82)** (intermittent) |
+| (b) ring wrap: `%N` → `&(N-1)` | batch-aggregate | 0.548 | 0.269 | **2.04× (CI 1.90–2.17)** |
+| (c) branch hints: none → `[[likely]]/[[unlikely]]` | batch-aggregate | 0.299 | 0.285 | no measurable impact in this VM environment |
+| (d) prefetch: none → `__builtin_prefetch` | batch-aggregate | 102 | 95 | no measurable impact in this VM environment (borderline) |
+| (e) NEON: scalar → `vcgtq_s32` | batch-aggregate | 82 | 82 | no measurable impact in this VM environment (borderline) |
+| (f) cached-position under contention: off → on | batch-aggregate (2-thread) | 42.7 | 3.11 | **13.7× (CI 13.4–14.1)** |
+
+The headline result is **(f)**: caching the consumer/producer's last-known peer position
+turns a cross-core acquire-load on every push/pop into a load paid only on a cache miss —
+~13.7× under pinned contention. (c), (d), and (e) show no measurable impact — the M4 branch
+predictor, hardware prefetcher, and `g++ -O3 -march=native` auto-vectorizer already capture
+what those hand-techniques would add. Full methodology, per-technique notes, and
+equivalence-test references are in `bench_results.md`.
+
+## Status
+
+| | |
+|---|---|
+| ✅ | SPSC ring — built, optimized, unit + 1P/1C stress tests, ThreadSanitizer-clean |
+| ✅ | CMake + GoogleTest / Google Benchmark toolchain |
+| ✅ | Limit order book — add/cancel, cached best bid/ask, crossing rejection; zero heap allocation on the hot path |
+| ✅ | Market-data simulator, cold-path logger, 3-thread engine with CPU pinning |
+| ✅ | Deterministic fuzzer + replay; relative technique benchmarks (table above) |
+
+The resume claim maps to a **100M-op deterministic fuzz run** that completed clean under
+TSAN-validated invariants (every invariant held, `crossing_rejects=0`). The 100M count was
+fixed by a pre-committed wall-clock ladder: a measured 1M-op churn ran at ~14 ns/op on the
+build VM, extrapolating 100M ops to ~1.4 s book-only — far under the 8-hour ladder threshold
+(details in `bench_results.md`).
+
+## Scope
+
+Out of scope (deliberately, not "not yet"):
+
+- matching-engine semantics — `add_order` rejects crossing orders
+- a real feed handler / real exchange connectivity — market data is synthetic and in-process
+- UDP, kernel bypass, RDMA
+- AVX (the engine targets ARM/NEON), AVX-512
+- an OMS / order-management layer
 
 Built with `g++` (C++20).
