@@ -1,0 +1,192 @@
+// hft-engine-mvp — Engine: the 3-thread pipeline wiring + CPU pinning (T16).
+//
+// Wires the seams built in T13–T15 into one live pipeline:
+//   T1 (core 0)  MarketDataSimulator  -> market ring
+//   T2 (core 1)  market ring -> SequenceTracker -> LimitOrderBook -> log ring
+//   T3 (core 2)  log ring -> ColdPathLogger::render -> stderr
+//
+// Concurrency model (see MEMORY_ORDERING.md):
+//   - Two SPSC rings; each ring has exactly one producer and one consumer
+//     (T2 wears both hats: consumer of the market ring, producer of the log
+//     ring). Single-writer counters => cheap acquire/release, no CAS.
+//   - Shutdown is data-driven (completion), NOT cancellation: each producer
+//     sets an atomic<bool> done flag with release AFTER its last push; each
+//     consumer drains until (ring empty AND predecessor done), reading the flag
+//     with acquire. The release-after-last-push / acquire-then-drain pairing is
+//     what guarantees no tail event is lost on shutdown.
+//   - Threads pinned to cores 0/1/2 via pthread_setaffinity_np (Linux/VM only);
+//     pinning makes the rings' cache-line padding pay off (no false sharing
+//     across cores). Best-effort: correctness does not depend on it.
+//
+// Hot-path loop bodies (T1 produce, T2 consume) are user-dictated per the PRD
+// "builder owns the hot path" rule; the lifecycle/pinning/aggregation plumbing
+// and the cold T3 drain loop are scaffolding.
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <thread>
+
+#if defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#endif
+
+#include "cold_path_logger.hpp"
+#include "limit_order_book.hpp"
+#include "log_message.hpp"
+#include "market_data_simulator.hpp"
+#include "market_event.hpp"
+#include "sequence_tracker.hpp"
+#include "types.hpp"
+
+// Per-run tallies. Each field is written by exactly one thread and read only
+// after join() establishes happens-before, and distinct fields are distinct
+// memory locations — so plain (non-atomic) members are race-free here.
+struct EngineResult {
+    std::uint64_t events_emitted     = 0;  // T1: pushes into the market ring
+    std::uint64_t events_received    = 0;  // T2: pops from the market ring
+    std::uint64_t gap_count          = 0;  // T2: SequenceTracker gaps
+    std::uint64_t dup_count          = 0;  // T2: SequenceTracker duplicates
+    std::uint64_t log_drops          = 0;  // T2: log_hot returned false (Option A)
+    std::size_t   rejected_crossings = 0;  // book: crossing add_orders bounced
+};
+
+class Engine {
+public:
+    explicit Engine(std::uint64_t seed, bool strict = true)
+        : seed_(seed), strict_(strict) {}
+
+    // Run the full pipeline for exactly n_events, block until every thread has
+    // finished and both rings are drained, then return the tallies.
+    EngineResult run(std::uint64_t n_events);
+
+private:
+    // Best-effort pin of the CURRENT thread to one core. Linux-only
+    // (pthread_setaffinity_np); a no-op elsewhere. Failure is non-fatal — the
+    // pipeline is correct unpinned; pinning only affects cache locality.
+    static void pin_to_core(int core) {
+#if defined(__linux__)
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(core, &set);
+        pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+#else
+        (void)core;
+#endif
+    }
+
+    std::uint64_t seed_;
+    bool          strict_;
+};
+
+inline EngineResult Engine::run(std::uint64_t n_events) {
+    // Rings + book are heap-allocated: each dwarfs a sane stack frame (market
+    // ring ~2 MB, log ring 512 KB) and must outlive every thread below.
+    auto market = std::make_unique<MarketRing>();
+    auto logr   = std::make_unique<LogRing>();
+    auto book   = std::make_unique<LimitOrderBook>();
+
+    MarketDataSimulator sim(seed_);
+    SequenceTracker     tracker(strict_);
+    ColdPathLogger      logger;
+
+    std::atomic<bool> producing_done{false};  // T1 announces -> T2 reads
+    std::atomic<bool> consuming_done{false};  // T2 announces -> T3 reads
+
+    EngineResult r;
+
+    // --- T1: producer (core 0) — USER-DICTATED hot path -------------------
+    // Outer loop bounded by the event count N; inner loop spins on a full ring
+    // (lossless: retry the same event until it lands, never drop). The done
+    // flag is published last, after the final push.
+    std::jthread t1([&] {
+        pin_to_core(0);
+        std::uint64_t emitted = 0;
+        for (std::uint64_t i = 0; i < n_events; ++i) {
+            MarketEvent ev = sim.next();
+            while (!market->push(ev)) { /* full: spin, lossless */ }
+            ++emitted;
+        }
+        producing_done.store(true, std::memory_order_release);
+        r.events_emitted = emitted;
+    });
+
+    // --- T2: LOB owner (core 1) — USER-DICTATED hot path ------------------
+    // Drain-after-done: keep going while (has stuff) OR (not done); break only
+    // on (empty AND done). Classify before touching the book — only Process
+    // mutates the LOB; the two anomalies (Dup, Gap) log to the cold path and
+    // never fire on a lossless in-order ring. expected_seq is snapshotted
+    // BEFORE classify (classify may advance it).
+    std::jthread t2([&] {
+        pin_to_core(1);
+        std::uint64_t received = 0;
+        std::uint64_t log_drops = 0;
+        while (true) {
+            MarketEvent ev;
+            if (market->pop(ev)) {
+                const std::uint64_t expected = tracker.expected_seq();
+                const SequenceTracker::Action action = tracker.classify(ev.seq);
+                if (action == SequenceTracker::Action::Process) {
+                    if (ev.op == MarketOp::Add) {
+                        book->add_order(ev.side, ev.price_idx, ev.qty, ev.order_id);
+                    } else {
+                        book->cancel_order(ev.order_id);
+                    }
+                } else if (action == SequenceTracker::Action::DropDuplicate) {
+                    if (!log_hot(*logr, LogMessage{
+                            static_cast<std::uint16_t>(LogTag::SeqDuplicate),
+                            0, expected, ev.seq, 0})) {
+                        ++log_drops;
+                    }
+                } else {  // Gap
+                    if (!log_hot(*logr, LogMessage{
+                            static_cast<std::uint16_t>(LogTag::SeqGap),
+                            0, expected, ev.seq, 0})) {
+                        ++log_drops;
+                    }
+                }
+                ++received;
+                continue;
+            }
+            if (producing_done.load(std::memory_order_acquire)) {
+                break;  // empty AND producer done -> nothing left
+            }
+        }
+        consuming_done.store(true, std::memory_order_release);
+        r.events_received    = received;
+        r.gap_count          = tracker.gap_count();
+        r.dup_count          = tracker.dup_count();
+        r.log_drops          = log_drops;
+        r.rejected_crossings = book->rejected_crossings();
+    });
+
+    // --- T3: cold-path logger (core 2) — scaffolding ----------------------
+    // Spin-then-sleep drain: render each message to stderr; when the ring is
+    // idle, back off so the cold thread doesn't burn a core. Same drain-after-
+    // done shape as T2, against the log ring + consuming_done.
+    std::jthread t3([&] {
+        pin_to_core(2);
+        LogMessage msg;
+        while (true) {
+            if (logr->pop(msg)) {
+                std::fputs(logger.render(msg).c_str(), stderr);
+                std::fputc('\n', stderr);
+                continue;
+            }
+            if (consuming_done.load(std::memory_order_acquire)) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+    });
+
+    t1.join();
+    t2.join();
+    t3.join();
+    return r;
+}

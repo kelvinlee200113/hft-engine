@@ -5,6 +5,7 @@
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
 #include "cold_path_logger.hpp"
+#include "engine.hpp"
 #include "limit_order_book.hpp"
 #include "log_message.hpp"
 #include "market_data_simulator.hpp"
@@ -1065,6 +1066,23 @@ TEST(ColdPathLogger, RendersGapMessageFromTagAndNumbers) {
     EXPECT_NE(line.find("GAP"), std::string::npos);
     EXPECT_NE(line.find("7"), std::string::npos);
     EXPECT_NE(line.find("12"), std::string::npos);
+}
+
+// --- T16: Engine — 3-thread pipeline wiring + CPU pinning ------------------
+
+// (59) T16 tracer bullet / acceptance smoke: the full pipeline (T1 sim ->
+// market ring -> T2 LOB owner + SequenceTracker -> log ring -> T3 logger) runs
+// 1M events end-to-end. Lossless market ring (T1 spins on full) => every event
+// received and clean sequencing; crossings stay under the documented <1% bound.
+TEST(Engine, EndToEndSmokeDeliversEveryEventLossless) {
+    Engine engine(/*seed=*/42, /*strict=*/true);
+    const std::uint64_t N = 1'000'000;
+    EngineResult r = engine.run(N);
+    EXPECT_EQ(r.events_emitted, N);
+    EXPECT_EQ(r.events_received, N);            // every event received
+    EXPECT_EQ(r.gap_count, 0u);                 // lossless => clean sequencing
+    EXPECT_EQ(r.dup_count, 0u);
+    EXPECT_LT(r.rejected_crossings, N / 100);   // documented <1% bound
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
