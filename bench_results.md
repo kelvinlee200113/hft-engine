@@ -171,7 +171,7 @@ plus the 10M-op fuzz soak. Run-and-report only; no memory-ordering edits.
 | Field | Value |
 |---|---|
 | TSAN build | clean (no warnings from project TUs) |
-| `hft_test` under TSAN | **45/45 PASSED** (extra suite vs Release = `SpscRing.MtRoundTripFifo`, the 2-thread ordering oracle) |
+| `hft_test` under TSAN | **74/74 PASSED** (45 at the T21 snapshot; T26 added the technique/harness equivalence tests, run in both Release and TSAN, so the count is now 74. Includes `SpscRing.MtRoundTripFifo`, the 2-thread ordering oracle.) |
 | 10M-op fuzz gate | **CLEAN**, exit 0 |
 | op mix | adds=4,875,407 cancels=4,873,740 dup_rejects=125,144 unknown_rejects=125,697 crossing_rejects=0 |
 | **measured wall-clock (10M, standalone)** | **7.56 s** |
