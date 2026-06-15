@@ -7,6 +7,9 @@
 #   bash b.sh tsan    # also run the TSAN ordering gate (hft_test, 10M MT stress)
 set -euo pipefail
 
+echo "== honesty gate (T29b banned-phrase guard) =="
+bash scripts/check-banned-phrases.sh
+
 echo "== configure + build (Release) =="
 cmake -B build -DCMAKE_CXX_COMPILER=g++ >/dev/null
 cmake --build build -j

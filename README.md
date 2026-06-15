@@ -166,8 +166,8 @@ build VM, extrapolating 100M ops to ~1.4 s book-only — far under the 8-hour la
 
 Out of scope (deliberately, not "not yet"):
 
-- matching-engine semantics — `add_order` rejects crossing orders
-- a real feed handler / real exchange connectivity — market data is synthetic and in-process
+- no matching-engine semantics — `add_order` rejects crossing orders
+- no real feed handler / exchange connectivity — market data is synthetic and in-process
 - UDP, kernel bypass, RDMA
 - AVX (the engine targets ARM/NEON), AVX-512
 - an OMS / order-management layer

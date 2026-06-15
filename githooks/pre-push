@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# T29b — honesty gate on push. Blocks a push if a banned phrase reaches a
+# repo deliverable.
+#
+# Enable once per clone:  git config core.hooksPath githooks
+set -euo pipefail
+exec bash "$(git rev-parse --show-toplevel)/scripts/check-banned-phrases.sh"
