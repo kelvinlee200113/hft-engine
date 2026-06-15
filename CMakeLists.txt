@@ -46,13 +46,14 @@ FetchContent_MakeAvailable(googletest benchmark)
 # ---------------------------------------------------------------------------
 set(PROJECT_WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
 
-add_executable(hft_main  src/main.cpp)
-add_executable(hft_test  src/test.cpp)
-add_executable(hft_bench src/bench.cpp)
-add_executable(hft_fuzz  src/fuzz.cpp)
+add_executable(hft_main      src/main.cpp)
+add_executable(hft_test      src/test.cpp)
+add_executable(hft_bench     src/bench.cpp)
+add_executable(hft_bench_meta src/bench_meta.cpp)
+add_executable(hft_fuzz      src/fuzz.cpp)
 
 # Per-target, PRIVATE: warnings + our include/ path do not leak into deps.
-foreach(tgt hft_main hft_test hft_bench hft_fuzz)
+foreach(tgt hft_main hft_test hft_bench hft_bench_meta hft_fuzz)
     target_compile_options(${tgt}     PRIVATE ${PROJECT_WARNINGS})
     target_include_directories(${tgt} PRIVATE ${CMAKE_SOURCE_DIR}/include)
 endforeach()

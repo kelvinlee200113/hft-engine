@@ -4,6 +4,7 @@
 // the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
 // the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
+#include "bench_harness.hpp"
 #include "cold_path_logger.hpp"
 #include "engine.hpp"
 #include "limit_order_book.hpp"
@@ -18,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -1097,5 +1099,112 @@ TEST(Engine, EmitsPeriodicStatsAndShutdownSummary) {
     EXPECT_GE(r.stats_lines, 1u);    // tick fired, T3 rendered it
     EXPECT_EQ(r.summary_lines, 2u);  // two-message shutdown summary
 }
+
+// --- T25: benchmark harness ------------------------------------------------
+
+// (61) Tracer bullet: ticks_to_ns pins the units contract (ns, not cycles).
+// cntfrq is injected so the test is deterministic and never touches hardware.
+// 24 MHz: one tick is 1e9/24e6 ≈ 41.667 ns; 24 ticks is exactly 1000 ns.
+// 1 GHz: one tick is exactly 1 ns.
+TEST(Harness, TicksToNsConvertsAtKnownFrequency) {
+    EXPECT_NEAR(ticks_to_ns(1, 24'000'000ull), 41.6667, 1e-3);
+    EXPECT_NEAR(ticks_to_ns(24, 24'000'000ull), 1000.0, 1e-6);
+    EXPECT_NEAR(ticks_to_ns(1000, 1'000'000'000ull), 1000.0, 1e-6);
+}
+
+// (62) PercentileRecorder stores raw ticks via indexed assignment, then sorts,
+// converts to ns, and reports percentiles by index = floor(p*(n-1)). Input is
+// scrambled (100..1) to prove the sort; cntfrq = 1 GHz makes one tick == one ns
+// so the expected ns values are exact. n=100 sorted asc = 1..100:
+//   min = sorted[0] = 1, median = sorted[49] = 50, p99 = sorted[98] = 99.
+// median (50 ns) clears the 5 ns floor at 1 GHz, so below_floor is false.
+TEST(Harness, PercentileRecorderSortsRawTicksToNsStats) {
+    constexpr std::uint64_t GHZ = 1'000'000'000ull;
+    constexpr std::size_t   N   = 100;
+    PercentileRecorder rec(N);
+    for (std::size_t k = 0; k < N; ++k) rec.record(N - k);  // 100,99,...,1
+    PercentileStats s = rec.finalize(GHZ);
+    EXPECT_NEAR(s.min_ns, 1.0, 1e-6);
+    EXPECT_NEAR(s.median_ns, 50.0, 1e-6);
+    EXPECT_NEAR(s.p99_ns, 99.0, 1e-6);
+    EXPECT_FALSE(s.below_floor);
+}
+
+// (63) Sub-floor rejection: at 24 MHz the period is ~41.7 ns and the floor is
+// ~208 ns. Samples of 2 ticks (~83 ns) sit below the floor, so the recorder
+// must flag below_floor — that technique belongs in batch-aggregate mode.
+TEST(Harness, PercentileRecorderFlagsSubFloorMedian) {
+    constexpr std::uint64_t MHZ24 = 24'000'000ull;
+    constexpr std::size_t   N     = 50;
+    PercentileRecorder rec(N);
+    for (std::size_t k = 0; k < N; ++k) rec.record(2);  // ~83 ns < ~208 ns floor
+    PercentileStats s = rec.finalize(MHZ24);
+    EXPECT_TRUE(s.below_floor);
+}
+
+// (64) batch_stats: per-op = batch_ns/K is precomputed by the caller; this pure
+// helper reduces R per-op samples to mean + population (run-to-run) stddev.
+// {10,20,30,40,50}: mean 30, variance 200, stddev sqrt(200).
+TEST(Harness, BatchStatsMeanAndStddev) {
+    std::vector<double> per_op = {10.0, 20.0, 30.0, 40.0, 50.0};
+    BatchStats b = batch_stats(per_op);
+    EXPECT_NEAR(b.mean_per_op_ns, 30.0, 1e-9);
+    EXPECT_NEAR(b.stddev_ns, std::sqrt(200.0), 1e-9);
+}
+
+// (65) Significance gate: a 2x speedup with baseline well above the floor must
+// be reported. Constant inputs make every bootstrap resample's ratio exactly
+// 2.0, so the 95% CI is [2,2] — excludes 1.0 — and baseline (100) > floor (10).
+TEST(Harness, BootstrapSpeedupSignificantWhenCiExcludesOne) {
+    std::vector<double> base(30, 100.0), opt(30, 50.0);
+    SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/10.0);
+    EXPECT_TRUE(s.significant);
+    EXPECT_NEAR(s.median, 2.0, 1e-6);
+    EXPECT_GT(s.ci_lo, 1.0);
+}
+
+// (66) "No measurable impact": identical distributions give ratio 1.0 in every
+// resample, so the CI straddles 1.0 and the speedup is NOT significant — the
+// legitimate honest result, not a failure.
+TEST(Harness, BootstrapSpeedupNoMeasurableImpactWhenOverlapping) {
+    std::vector<double> base(30, 100.0), opt(30, 100.0);
+    SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/10.0);
+    EXPECT_FALSE(s.significant);
+}
+
+// (67) Floor gate dominates: a clean 2x ratio is still NOT quotable when the
+// baseline (100) sits below the resolution floor (200) — sub-floor baselines
+// can't be measured per-op, so no speedup may be claimed.
+TEST(Harness, BootstrapSpeedupGatedWhenBaselineBelowFloor) {
+    std::vector<double> base(30, 100.0), opt(30, 50.0);
+    SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/200.0);
+    EXPECT_FALSE(s.significant);
+}
+
+// (68) Hardware smoke: the real virtual counter must advance, cntfrq must be
+// sane, and the batch-aggregate glue must produce a positive, finite per-op ns
+// from a known-size workload. Values aren't asserted (hardware-dependent) —
+// this proves the asm + glue path works on the VM. ARM-only.
+#if defined(__aarch64__)
+TEST(Harness, VirtualCounterAdvancesAndBatchGlueProducesNs) {
+    const std::uint64_t cntfrq = read_counter_frequency();
+    EXPECT_GT(cntfrq, 0u);
+
+    const std::uint64_t a = read_virtual_count();
+    volatile std::uint64_t spin = 0;
+    for (int k = 0; k < 100000; ++k) spin += static_cast<std::uint64_t>(k);
+    const std::uint64_t b = read_virtual_count();
+    EXPECT_GT(b, a);  // counter moved forward
+
+    constexpr std::size_t K = 1000;
+    volatile std::uint64_t acc = 0;
+    BatchStats bs = run_batch_aggregate(K, /*R=*/30, cntfrq, [&] {
+        for (std::size_t i = 0; i < K; ++i) acc += i;
+    });
+    EXPECT_GT(bs.mean_per_op_ns, 0.0);
+    EXPECT_TRUE(std::isfinite(bs.mean_per_op_ns));
+    EXPECT_TRUE(std::isfinite(bs.stddev_ns));
+}
+#endif  // __aarch64__
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

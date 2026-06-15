@@ -1,7 +1,30 @@
-# Benchmark results
+# Benchmark results — hft-engine-mvp
 
 Relative/throughput measurements only — this is a UTM VM; no absolute-latency
 claims are made from it (see CONTEXT.md "Relative Benchmark").
+
+## Measurement environment — virtual-counter harness (T25)
+
+- Timer: ARM `cntvct_el0` virtual count register — a virtual *count* register, **not** a CPU cycle counter. Units are nanoseconds; raw ticks are converted via `ticks_to_ns`, never reported as cycles.
+- `cntfrq_el0`: 24000000 Hz
+- Timer period: 41.6667 ns/tick
+- Resolution floor (5× period): 208.333 ns — per-op latencies below this cannot be resolved per-op and are measured in batch-aggregate mode.
+- Environment: UTM Ubuntu 26.04 arm64 VM on Apple M4. Relative speedups only; no absolute latency claims. The guest may report a different `cntfrq` than the host.
+
+> Regenerate this block from live hardware: `./build/hft_bench_meta` (prints the header above to stdout; read from the registers, never invented).
+
+### Methodology (timing modes + significance gate)
+
+- **Timing modes.** `per-op` (median per-op latency ≥ the resolution floor): time each op, sort raw ticks, convert to ns, report min / median / p99 / stddev. `batch-aggregate` (median per-op below the floor): time a batch of K ops, per-op = `batch_ns / K`, repeat R ≥ 30 times, report mean per-op ns + run-to-run stddev (no per-op p99).
+- **Significance gate.** A speedup is quoted only when **both** hold: (1) the baseline per-op is above the resolution floor, and (2) the bootstrap 95% CI for the baseline/optimized ratio excludes 1.0. A ratio of noisy means is not Gaussian, so the CI is built by nonparametric resampling, not σ-multiples. Otherwise the result is **"no measurable impact in this VM environment"** — a legitimate outcome, not a failure.
+
+## Technique results — virtual-counter harness (T26)
+
+_Populated by T26 (six-technique benchmarks). Each row declares its timing mode and either a CI-passing speedup (with CI bounds shown) or the "no measurable impact" wording — never a bare number._
+
+---
+
+_The sections below predate the virtual-counter harness; each uses Google Benchmark wall-clock or fuzz wall-clock as labeled in its own environment line._
 
 ## T12 — Hot-path no-alloc inspection (2026-06-12)
 
