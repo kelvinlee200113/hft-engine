@@ -186,9 +186,8 @@ violations → no builder escalation needed.
 ## T24 — 100M-op deterministic fuzz run (2026-06-13)
 
 The pre-committed 100M-op run (binding ladder decision above), default
-adversarial mix, non-TSAN Release. This is the run the resume claim
-("100M-op deterministic fuzz run, clean under TSAN-validated invariants")
-maps to; T29 verifies the clean exit from the log.
+adversarial mix, non-TSAN Release — the canonical clean soak; T29 verifies
+the clean exit from the log.
 
 | Field | Value |
 |---|---|

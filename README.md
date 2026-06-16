@@ -156,8 +156,8 @@ equivalence-test references are in `bench_results.md`.
 | ✅ | Market-data simulator, cold-path logger, 3-thread engine with CPU pinning |
 | ✅ | Deterministic fuzzer + replay; relative technique benchmarks (table above) |
 
-The resume claim maps to a **100M-op deterministic fuzz run** that completed clean under
-TSAN-validated invariants (every invariant held, `crossing_rejects=0`). The 100M count was
+A **100M-op deterministic fuzz run** completed clean under TSAN-validated invariants
+(every invariant held, `crossing_rejects=0`). The 100M count was
 fixed by a pre-committed wall-clock ladder: a measured 1M-op churn ran at ~14 ns/op on the
 build VM, extrapolating 100M ops to ~1.4 s book-only — far under the 8-hour ladder threshold
 (details in `bench_results.md`).

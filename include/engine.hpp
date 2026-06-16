@@ -5,7 +5,7 @@
 //   T2 (core 1)  market ring -> SequenceTracker -> LimitOrderBook -> log ring
 //   T3 (core 2)  log ring -> ColdPathLogger::render -> stderr
 //
-// Concurrency model (see MEMORY_ORDERING.md):
+// Concurrency model:
 //   - Two SPSC rings; each ring has exactly one producer and one consumer
 //     (T2 wears both hats: consumer of the market ring, producer of the log
 //     ring). Single-writer counters => cheap acquire/release, no CAS.

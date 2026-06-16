@@ -23,8 +23,8 @@ and not `std::hardware_destructive_interference_size`. Padding to 64 would leave
 half-line false sharing, turning "eliminated" into an overclaim. The guest under-reports
 because the virtualized CPU does not expose Apple's true line size. Host = source of truth.
 
-(This guest-vs-host disclosure must also be carried into `README.md` and
-`MEMORY_ORDERING.md` when those are written — tracked in T27 / T28.)
+(This guest-vs-host disclosure must also be carried into `README.md`
+when written — tracked in T27.)
 
 ## Verified toolchain (T01)
 
