@@ -12,6 +12,10 @@ build-tsan/
 # Editor / OS noise
 .DS_Store
 
+# Local dev helper — personal Mac->VM sync loop; hard-codes home path + VM host.
+# Not part of the engine; kept local so the showcase repo stays clean.
+loop.sh
+
 # Agent config + working notes — kept local for now (revisit before going public).
 # These carry absolute paths / project-internal framing; decide per-file later.
 AGENTS.md
