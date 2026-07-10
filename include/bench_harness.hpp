@@ -84,6 +84,8 @@ struct PercentileStats {
     double min_ns;
     double median_ns;
     double p99_ns;
+    double p999_ns;      // T35: tail beyond p99
+    double max_ns;       // T35: the single worst sample
     double stddev_ns;
     bool   below_floor;  // median < resolution_floor_ns(cntfrq): reject per-op
 };
@@ -94,6 +96,9 @@ public:
 
     // Hot: indexed assignment of a raw tick delta. No size check, no growth.
     inline void record(std::uint64_t tick_delta) { samples_[i_++] = tick_delta; }
+
+    // Cold: how many samples were recorded (finalize honors the same count).
+    std::size_t count() const { return i_; }
 
     // Cold: called once after timing. Sorts raw ticks, converts to ns, and
     // computes percentiles by index = floor(p * (n - 1)).
@@ -121,6 +126,8 @@ public:
             /*min_ns=*/ticks_to_ns(samples_[0], cntfrq),
             /*median_ns=*/median,
             /*p99_ns=*/at(0.99),
+            /*p999_ns=*/at(0.999),
+            /*max_ns=*/ticks_to_ns(samples_[n - 1], cntfrq),
             /*stddev_ns=*/std::sqrt(var < 0.0 ? 0.0 : var),
             /*below_floor=*/median < resolution_floor_ns(cntfrq),
         };

@@ -57,6 +57,13 @@ struct EngineResult {
     std::size_t   rejected_crossings = 0;  // book: crossing add_orders bounced
     std::uint64_t stats_lines        = 0;  // T3: Stats messages rendered
     std::uint64_t summary_lines      = 0;  // T3: Summary messages rendered
+    // T35 tick-to-book latency (paced + recording runs only). Finalized on the
+    // main thread after join — never on the hot path. latency_valid gates the
+    // stats: false means "no samples were recorded" (recording off, or no
+    // paced rate), NOT "latency was zero".
+    bool            latency_valid   = false;
+    std::uint64_t   latency_samples = 0;
+    PercentileStats latency{};
 };
 
 // T17: emit one stats snapshot every this many processed events. Event-counted
@@ -85,6 +92,13 @@ public:
         paced_rate_ = events_per_sec;
     }
 
+    // T35: record per-event tick-to-book latency (now - send_tick, measured on
+    // T2 after the book apply) into a pre-sized recorder. Requires a paced
+    // rate: free-run stamps are 0, so "now - 0" would be garbage — without
+    // pacing this is a documented no-op (latency_valid stays false). Off by
+    // default: default runs take the exact pre-T35 consumer path.
+    void set_record_latency(bool on) { record_latency_ = on; }
+
 private:
     // Best-effort pin of the CURRENT thread to one core. Linux-only
     // (pthread_setaffinity_np); a no-op elsewhere. Failure is non-fatal — the
@@ -102,7 +116,8 @@ private:
 
     std::uint64_t seed_;
     bool          strict_;
-    std::uint64_t paced_rate_ = 0;  // events/sec; 0 = free-run (T34)
+    std::uint64_t paced_rate_     = 0;      // events/sec; 0 = free-run (T34)
+    bool          record_latency_ = false;  // tick-to-book recording (T35)
 };
 
 inline EngineResult Engine::run(std::uint64_t n_events) {
@@ -120,6 +135,22 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     std::atomic<bool> consuming_done{false};  // T2 announces -> T3 reads
 
     EngineResult r;
+
+    // T35: tick-to-book recorder, pre-sized to n_events and allocated HERE
+    // (cold, before any thread starts) so T2's record() is a single indexed
+    // store. Only exists when recording is on AND the run is paced — free-run
+    // stamps are 0 and would yield garbage deltas (see set_record_latency).
+    // Null recorder = recording off; T2 checks one hoisted pointer.
+#if defined(__aarch64__)
+    const bool recording = record_latency_ && paced_rate_ > 0;
+#else
+    // Stamps need the ARM virtual counter; [[maybe_unused]] because every use
+    // below sits behind #if __aarch64__.
+    [[maybe_unused]] const bool recording = false;
+#endif
+    std::unique_ptr<PercentileRecorder> latency_rec =
+        recording ? std::make_unique<PercentileRecorder>(n_events) : nullptr;
+    [[maybe_unused]] PercentileRecorder* const recp = latency_rec.get();
 
     // --- T1: producer (core 0) — USER-DICTATED hot path -------------------
     // Outer loop bounded by the event count N; inner loop spins on a full ring
@@ -181,6 +212,16 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                     } else {
                         book->cancel_order(ev.order_id);
                     }
+#if defined(__aarch64__)
+                    // T35: tick-to-book delta, recorded AFTER the book apply.
+                    // Valid cross-thread: cntvct_el0 is architecturally
+                    // synchronized across cores, and T1 stamped before the
+                    // ring push, so now >= send_tick always. One predicted
+                    // branch when off (recp == nullptr, never taken).
+                    if (recp) {
+                        recp->record(read_virtual_count() - ev.send_tick);
+                    }
+#endif  // __aarch64__
                 } else if (action == SequenceTracker::Action::DropDuplicate) {
                     if (!log_hot(*logr, LogMessage{
                             static_cast<std::uint16_t>(LogTag::SeqDuplicate),
@@ -278,5 +319,16 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     t1.join();
     t2.join();
     t3.join();
+
+#if defined(__aarch64__)
+    // T35: finalize (sort, ticks->ns, percentiles) strictly after join — the
+    // expensive pass never touches any thread's hot loop. Sample count equals
+    // T2's Process count; in a nominal lossless run that is every event.
+    if (recording && latency_rec->count() > 0) {
+        r.latency_samples = latency_rec->count();
+        r.latency         = latency_rec->finalize(read_counter_frequency());
+        r.latency_valid   = true;
+    }
+#endif  // __aarch64__
     return r;
 }

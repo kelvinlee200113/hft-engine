@@ -1354,4 +1354,66 @@ TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
 }
 #endif  // __aarch64__
 
+// --- T35: tick-to-book recording + p99.9/max --------------------------------
+
+// (71) PercentileStats tail extension: p99.9 and max, same index convention as
+// the existing percentiles (idx = floor(p*(n-1))), deterministic at 1 GHz
+// (1 tick == 1 ns). n=2000 scrambled desc = sorted asc 1..2000:
+//   p99.9 = sorted[floor(0.999*1999)] = sorted[1997] = 1998, max = 2000.
+TEST(Harness, PercentileRecorderReportsP999AndMax) {
+    constexpr std::uint64_t GHZ = 1'000'000'000ull;
+    constexpr std::size_t   N   = 2000;
+    PercentileRecorder rec(N);
+    for (std::size_t k = 0; k < N; ++k) rec.record(N - k);  // 2000,1999,...,1
+    PercentileStats s = rec.finalize(GHZ);
+    EXPECT_NEAR(s.p999_ns, 1998.0, 1e-6);
+    EXPECT_NEAR(s.max_ns, 2000.0, 1e-6);
+    EXPECT_LE(s.median_ns, s.p99_ns);
+    EXPECT_LE(s.p99_ns, s.p999_ns);
+    EXPECT_LE(s.p999_ns, s.max_ns);
+}
+
+// (72) Tick-to-book recording through the Engine seam: a paced run with
+// recording on yields exactly one sample per event received, and the finalized
+// stats are ordered and positive. Values are hardware-dependent; only shape is
+// asserted. ARM-only (stamps + deltas come from the virtual counter).
+#if defined(__aarch64__)
+TEST(Engine, PacedRecordedRunYieldsOneOrderedSamplePerEvent) {
+    constexpr std::uint64_t N    = 50'000;
+    constexpr std::uint64_t RATE = 500'000;
+    Engine engine(/*seed=*/42, /*strict=*/true);
+    engine.set_paced_rate(RATE);
+    engine.set_record_latency(true);
+    EngineResult r = engine.run(N);
+
+    EXPECT_EQ(r.events_received, N);
+    EXPECT_TRUE(r.latency_valid);
+    EXPECT_EQ(r.latency_samples, N);  // one delta per processed event
+    EXPECT_GT(r.latency.min_ns, 0.0);
+    EXPECT_LE(r.latency.min_ns, r.latency.median_ns);
+    EXPECT_LE(r.latency.median_ns, r.latency.p99_ns);
+    EXPECT_LE(r.latency.p99_ns, r.latency.p999_ns);
+    EXPECT_LE(r.latency.p999_ns, r.latency.max_ns);
+}
+#endif  // __aarch64__
+
+// (73) Recording is opt-in and pacing-gated: default runs record nothing, and
+// recording without a paced rate is a documented no-op (free-run stamps are 0,
+// so "now - 0" deltas would be garbage — the engine refuses to record them).
+TEST(Engine, RecordingIsOffByDefaultAndRequiresPacing) {
+    {
+        Engine engine(/*seed=*/42, /*strict=*/true);
+        EngineResult r = engine.run(100'000);
+        EXPECT_FALSE(r.latency_valid);
+        EXPECT_EQ(r.latency_samples, 0u);
+    }
+    {
+        Engine engine(/*seed=*/42, /*strict=*/true);
+        engine.set_record_latency(true);  // but no paced rate
+        EngineResult r = engine.run(100'000);
+        EXPECT_FALSE(r.latency_valid);
+        EXPECT_EQ(r.latency_samples, 0u);
+    }
+}
+
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
