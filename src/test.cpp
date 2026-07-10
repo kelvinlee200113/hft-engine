@@ -1351,6 +1351,13 @@ TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
     EXPECT_EQ(r.events_received, N);  // lossless under pacing
     EXPECT_EQ(r.gap_count, 0u);
     EXPECT_EQ(r.dup_count, 0u);
+    // T36: the engine reports its pipeline active window (spawn -> last join,
+    // excluding recorder finalization); it can't be zero and can't exceed the
+    // wall time measured around the whole run() call.
+    EXPECT_GT(r.pipeline_ticks, 0u);
+    const double pipeline_secs =
+        ticks_to_ns(r.pipeline_ticks, read_counter_frequency()) / 1e9;
+    EXPECT_LE(pipeline_secs, secs);
 }
 #endif  // __aarch64__
 

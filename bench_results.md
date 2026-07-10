@@ -119,6 +119,102 @@ Notes:
   `TechniqueA.PaddingPolicySeparatesLinesAtCacheline`): each optimization changes
   speed, never the answer.
 
+## Tick-to-book tail latency under paced load (T33–T36)
+
+End-to-end hot-path latency distribution — the "what's your p99, and at what
+offered load?" answer. Driver: `./build/hft_bench_latency` (regenerates
+everything quoted below; nothing hand-edited).
+
+### Methodology
+
+- **Span ("tick-to-book").** From each event's *intended* send time on the
+  producer thread (T1) to book-apply completion on the LOB-owner thread (T2).
+  The cold path (T3) is excluded by design: the log ring carries rare messages
+  (gaps/dups/stats/summary), not one per event, and per-event logging would
+  swamp the 4096-slot log ring and distort the system under measurement.
+- **Pacing + intended-send-time stamping (the coordinated-omission fix).** The
+  producer targets a fixed offered rate; event *i*'s intended send tick is
+  `start + i·cntfrq/rate`. The producer waits until that instant before
+  pushing, and the stamp records the *intended* time, never the actual push
+  time — so a producer that falls behind schedule accrues the backlog into
+  every affected event's measured latency instead of silently omitting it.
+- **Cross-core clock validity.** T1 stamps, T2 subtracts; that is valid because
+  `cntvct_el0` is architecturally synchronized across cores.
+- **Two-stage calibration; ladder rates derived, not asserted.** Stage (a):
+  free-run passes (recording off) measure the uninstrumented pipeline's max
+  throughput. Stage (b): saturation passes — recording ON, paced at an
+  unattainable rate (2× free-run max) so the pipeline free-runs with the full
+  measurement probe in place — measure the max sustainable throughput of the
+  system *actually being measured*. The ladder offers ~25/50/80% of stage (b).
+  Keying the ladder off stage (a) would be a trap: the per-event `isb` +
+  counter reads are not free, and the upper rungs would quietly run beyond the
+  instrumented pipeline's capacity — which the CO-aware stamps then correctly
+  report as a linearly diverging backlog (observed: ms-scale medians), not
+  steady-state latency. The (a)/(b) gap is the disclosed probe effect.
+  Throughput passes use the engine's self-reported pipeline window (first
+  spawn → last join, in raw ticks) rather than wall time around the whole
+  call: the run's epilogue finalizes the recorder (a 4M-sample sort), and
+  charging that to the pipeline understated the saturated max by ~30% when
+  first tried. Both traps were caught by the numbers themselves — the
+  CO-aware stamps flagged the first, the backlog arithmetic the second.
+- **Recording.** T2 records `read_virtual_count() − send_tick` after each book
+  apply into a pre-sized Percentile Recorder by indexed assignment — no
+  allocation, no `push_back` on the hot path. Finalization (sort, ticks→ns,
+  percentiles) runs on the main thread after join.
+- **Why no per-hop percentiles.** The book apply alone measured ~14 ns/op
+  (T12) — far below the 208 ns resolution floor (5× the 41.67 ns tick), so
+  per-hop percentiles would be quantization noise dressed as data. Only the
+  end-to-end span is reported, and every sample is tick-quantized (a multiple
+  of ~41.67 ns). Medians at these loads sit *below* the floor and are reported
+  as "≤ a few ticks", not as resolved values.
+- **Determinism boundary.** The event *stream* is deterministic per seed
+  (seed=42), same as the rest of the repo; the recorded *timings* are physical
+  and vary run to run. Both halves of that split are intentional.
+- **Invariant gate.** The driver hard-fails (no table) unless every run is
+  lossless end to end: emitted == received == N, zero gaps, zero dups, and
+  sample count == events processed. The numbers below are from runs where all
+  of that held.
+
+### Results (2026-07-10, canonical run of `./build/hft_bench_latency`)
+
+Calibration (4,000,000 events/pass, best of 3):
+
+| Stage | Throughput |
+|---|---|
+| Free-run max (uninstrumented) | 60,563,735 events/s |
+| Max sustainable, recording on (ladder base) | 24,542,977 events/s |
+| Disclosed probe effect (`isb` + counter read per event, both threads) | 41% of free-run throughput retained |
+
+Tick-to-book latency by offered load:
+
+| Offered load | Rate (events/s) | Samples | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
+|---|---|---|---|---|---|---|
+| 25% | 6,135,744 | 4,000,000 | 83 | 33,292 | 57,792 | 321,833 |
+| 50% | 12,271,488 | 4,000,000 | 83 | 37,292 | 62,542 | 103,042 |
+| 80% | 19,634,381 | 4,000,000 | 125 | 186,708 | 322,375 | 362,417 |
+
+Shape (the only claims made from this table):
+
+- **The median never sees the load** — p50 is ~2–3 ticks (83–125 ns) at every
+  rung, below the 208 ns resolution floor, so read it as "unresolvably small:
+  the consumer keeps up and queueing never reaches the median", not as a
+  precise value.
+- **p99 rises monotonically with offered load in every observed run**
+  (33.3 → 37.3 → 186.7 µs across 25/50/80% here) — load shows up in the tail
+  first, exactly as queueing theory predicts.
+- **The 80% rung sits near the queueing knee, and behaves like it.** Its tail
+  is dominated by how long backlog from an environment hiccup takes to drain:
+  across repeated runs its p99.9 ranged from ~0.3 ms (typical) to ~5.6 ms
+  (one run that caught a multi-ms vCPU stall, which also lifted that run's
+  p50 to ~0.6 ms). Reported as observed range, not averaged away.
+- **max is order-of-magnitude only** — a single UTM vCPU scheduling hiccup
+  sets it, at any rung.
+- Tail-to-median ratios are in the hundreds — large because the median is
+  unresolvably small, not because the tail is unusually fat; both facts are
+  stated rather than netted into a flattering ratio.
+- Environment: UTM Ubuntu 26.04 arm64 VM on Apple M4, g++ 15.2.0, `-O3
+  -march=native`. Nanosecond values are VM-physical, not bare-metal claims.
+
 ---
 
 _The sections below predate the virtual-counter harness; each uses Google Benchmark wall-clock or fuzz wall-clock as labeled in its own environment line._

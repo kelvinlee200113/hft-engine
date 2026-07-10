@@ -64,6 +64,13 @@ struct EngineResult {
     bool            latency_valid   = false;
     std::uint64_t   latency_samples = 0;
     PercentileStats latency{};
+    // T36: pipeline active window in raw virtual-counter ticks — first thread
+    // spawned to last thread joined, EXCLUDING run()'s recorder finalization
+    // (a multi-million-sample sort). Callers deriving throughput must use
+    // this, not wall time around run(): timing around run() charges the
+    // finalize epilogue to the pipeline and understates throughput. ARM-only
+    // (virtual counter); stays 0 elsewhere.
+    std::uint64_t pipeline_ticks = 0;
 };
 
 // T17: emit one stats snapshot every this many processed events. Event-counted
@@ -151,6 +158,12 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     std::unique_ptr<PercentileRecorder> latency_rec =
         recording ? std::make_unique<PercentileRecorder>(n_events) : nullptr;
     [[maybe_unused]] PercentileRecorder* const recp = latency_rec.get();
+
+    // T36: pipeline window opens here — after the cold allocations above,
+    // before the first thread spawns.
+#if defined(__aarch64__)
+    const std::uint64_t pipeline_start = read_virtual_count();
+#endif
 
     // --- T1: producer (core 0) — USER-DICTATED hot path -------------------
     // Outer loop bounded by the event count N; inner loop spins on a full ring
@@ -321,6 +334,9 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     t3.join();
 
 #if defined(__aarch64__)
+    // T36: pipeline window closes at last join — finalize below is excluded.
+    r.pipeline_ticks = read_virtual_count() - pipeline_start;
+
     // T35: finalize (sort, ticks->ns, percentiles) strictly after join — the
     // expensive pass never touches any thread's hot loop. Sample count equals
     // T2's Process count; in a nominal lossless run that is every event.

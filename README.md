@@ -93,10 +93,11 @@ This produces four binaries:
 | `./build/hft_bench` | Google Benchmark microbenchmarks (e.g. book add/cancel churn). |
 | `./build/hft_fuzz`  | Seeded, deterministic fuzz / replay harness for the order book. |
 
-Two additional benchmark drivers back the results table below: `./build/hft_bench_meta`
-(prints the live virtual-counter timer header from the hardware registers) and
-`./build/hft_bench_tech` (the six relative technique benchmarks). Regenerate the numbers in
-`bench_results.md` from these binaries; they are never hand-edited.
+Three additional benchmark drivers back the results tables below: `./build/hft_bench_meta`
+(prints the live virtual-counter timer header from the hardware registers),
+`./build/hft_bench_tech` (the six relative technique benchmarks), and
+`./build/hft_bench_latency` (free-run calibration + the paced tail-latency ladder).
+Regenerate the numbers in `bench_results.md` from these binaries; they are never hand-edited.
 
 Or the one-liner helper: `bash b.sh` for the fast loop, `bash b.sh tsan` to add the
 ThreadSanitizer gate.
@@ -146,6 +147,46 @@ predictor, hardware prefetcher, and `g++ -O3 -march=native` auto-vectorizer alre
 what those hand-techniques would add. Full methodology, per-technique notes, and
 equivalence-test references are in `bench_results.md`.
 
+### Tail latency (tick-to-book, paced load)
+
+End-to-end hot-path latency — intended send time on the producer thread → book-apply
+complete on the book-owner thread — measured under paced load with
+**coordinated-omission-aware timestamping**: each event is stamped with its *intended*
+send time (`start + i/rate`), never its actual push time, so producer backlog counts
+against latency instead of being silently omitted. Offered rates are 25/50/80% of a max
+sustainable throughput measured by a calibration pass in the same driver run
+(`./build/hft_bench_latency`, which regenerates this table).
+
+| Offered load | Rate (events/s) | Samples | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
+|---|---|---|---|---|---|---|
+| 25% | 6,135,744 | 4,000,000 | 83 | 33,292 | 57,792 | 321,833 |
+| 50% | 12,271,488 | 4,000,000 | 83 | 37,292 | 62,542 | 103,042 |
+| 80% | 19,634,381 | 4,000,000 | 125 | 186,708 | 322,375 | 362,417 |
+
+These are VM-physical numbers (UTM Ubuntu arm64 on Apple M4) — the claims made from them
+are shape-based only. The median is flat at ~2–3 timer ticks at every load — below the
+timer's 208 ns resolution floor, i.e. "unresolvably small: the consumer keeps up and
+queueing never reaches the median" — while p99 rises monotonically with offered load in
+every observed run: load shows up in the tail first. The 80% rung sits near the queueing
+knee, so its tail is set by how long a VM scheduling hiccup takes to drain and varies
+run to run (p99.9 observed from ~0.3 ms to ~5.6 ms); max is order-of-magnitude only.
+Per-hop percentiles are deliberately not quoted (the book apply alone is ~14 ns/op, far
+below the floor). Methodology, calibration numbers, and the probe-effect disclosure —
+the per-event measurement costs ~59% of free-run throughput, measured, not assumed —
+are in `bench_results.md`.
+
+**Why busy-spin threads and not async/coroutines?** The hot path is three pinned threads
+that spin on lock-free rings — a deliberate scope decision, not a gap. This pipeline has
+exactly two hand-offs, each strictly single-producer/single-consumer, and the goal is
+minimum, predictable per-event latency: busy-spinning on a ring keeps the consumer's next
+datum one cache-line handoff away, with no scheduler, no suspension point, and no frame
+allocation on the path. Coroutines (or an async runtime) earn their keep in the opposite
+regime — many concurrent, mostly-idle connections where occupying a core per connection is
+wasteful and microseconds of wake-up latency are acceptable. In a fuller system that is
+the order-entry/gateway edge (thousands of latency-tolerant sessions multiplexed onto few
+threads), which would feed this engine's rings from outside; it is not the tick-to-book
+path itself.
+
 ## Status
 
 | | |
@@ -155,6 +196,7 @@ equivalence-test references are in `bench_results.md`.
 | ✅ | Limit order book — add/cancel, cached best bid/ask, crossing rejection; zero heap allocation on the hot path |
 | ✅ | Market-data simulator, cold-path logger, 3-thread engine with CPU pinning |
 | ✅ | Deterministic fuzzer + replay; relative technique benchmarks (table above) |
+| ✅ | Tick-to-book tail latency under paced load, coordinated-omission-aware (table above) |
 
 A **100M-op deterministic fuzz run** completed clean under TSAN-validated invariants
 (every invariant held, `crossing_rejects=0`). The 100M count was
