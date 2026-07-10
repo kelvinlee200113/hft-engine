@@ -22,10 +22,13 @@
 #if defined(__aarch64__)
 // Raw virtual count. Leading `isb` is an instruction barrier: it stops
 // out-of-order execution from floating the counter read outside the region
-// being timed.
+// being timed. The separator must be "\n\t", NOT ";": Darwin's assembler
+// treats ';' as a comment start in AArch64 asm, which silently drops the
+// `mrs` and leaves the output register unwritten (garbage reads on macOS
+// builds); GNU as accepts both, so "\n\t" is the portable spelling.
 inline std::uint64_t read_virtual_count() {
     std::uint64_t v;
-    asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
+    asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(v));
     return v;
 }
 
@@ -41,6 +44,23 @@ inline std::uint64_t read_counter_frequency() {
 // Convert a raw tick delta to nanoseconds: ticks * 1e9 / cntfrq.
 inline double ticks_to_ns(std::uint64_t ticks, std::uint64_t cntfrq) {
     return static_cast<double>(ticks) * 1e9 / static_cast<double>(cntfrq);
+}
+
+// --- Paced-producer schedule (T34) -------------------------------------------
+// Event i's intended send tick at a fixed offered rate (events/sec):
+// start + i*cntfrq/rate. Pure and deterministic — the schedule depends only on
+// (start, i, rate), never on when earlier pushes actually landed; stamping
+// this value (not the actual push time) is the coordinated-omission fix.
+// PRECONDITION: rate > 0 (integer division) — rate 0 means "free-run, no
+// schedule" and is the CALLER's branch (see Engine::set_paced_rate), never a
+// value to pass here. Overflow bound: i*cntfrq stays under 2^64 for i up to
+// ~7.7e11 at 24 MHz (~1.8e10 at the 1 GHz macOS cntfrq) — far beyond any run
+// size here.
+inline std::uint64_t intended_send_tick(std::uint64_t start_tick,
+                                        std::uint64_t i,
+                                        std::uint64_t cntfrq,
+                                        std::uint64_t rate) {
+    return start_tick + (i * cntfrq) / rate;
 }
 
 // --- Resolution floor -------------------------------------------------------

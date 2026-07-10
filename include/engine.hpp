@@ -36,6 +36,7 @@
 #include <sched.h>
 #endif
 
+#include "bench_harness.hpp"  // read_virtual_count, intended_send_tick (T34)
 #include "cold_path_logger.hpp"
 #include "limit_order_book.hpp"
 #include "log_message.hpp"
@@ -72,6 +73,18 @@ public:
     // finished and both rings are drained, then return the tallies.
     EngineResult run(std::uint64_t n_events);
 
+    // T34: pace the producer at a fixed offered rate (events/sec). Event i is
+    // pushed no earlier than its intended send tick (start + i*cntfrq/rate)
+    // and stamped with that INTENDED time — never the actual push time — so a
+    // producer that falls behind schedule accrues the backlog into every
+    // affected event's measured latency (the coordinated-omission fix).
+    // 0 (default) = free-run: no schedule, no counter reads, stamp 0 —
+    // behavior identical to the pre-T34 engine. ARM-only when nonzero (the
+    // pacer reads the hardware virtual counter).
+    void set_paced_rate(std::uint64_t events_per_sec) {
+        paced_rate_ = events_per_sec;
+    }
+
 private:
     // Best-effort pin of the CURRENT thread to one core. Linux-only
     // (pthread_setaffinity_np); a no-op elsewhere. Failure is non-fatal — the
@@ -89,6 +102,7 @@ private:
 
     std::uint64_t seed_;
     bool          strict_;
+    std::uint64_t paced_rate_ = 0;  // events/sec; 0 = free-run (T34)
 };
 
 inline EngineResult Engine::run(std::uint64_t n_events) {
@@ -111,13 +125,34 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     // Outer loop bounded by the event count N; inner loop spins on a full ring
     // (lossless: retry the same event until it lands, never drop). The done
     // flag is published last, after the final push.
+    //
+    // T34 paced mode (paced_rate_ > 0): spin until event i's intended send
+    // tick, then stamp that intended time into the event. Free-run keeps the
+    // pre-T34 loop body exactly: no counter reads, stamp stays 0.
     std::jthread t1([&] {
         pin_to_core(0);
         std::uint64_t emitted = 0;
-        for (std::uint64_t i = 0; i < n_events; ++i) {
-            MarketEvent ev = sim.next();
-            while (!market->push(ev)) { /* full: spin, lossless */ }
-            ++emitted;
+#if defined(__aarch64__)
+        if (paced_rate_ > 0) {
+            const std::uint64_t cntfrq = read_counter_frequency();
+            const std::uint64_t start  = read_virtual_count();
+            for (std::uint64_t i = 0; i < n_events; ++i) {
+                MarketEvent ev = sim.next();
+                const std::uint64_t due =
+                    intended_send_tick(start, i, cntfrq, paced_rate_);
+                while (read_virtual_count() < due) { /* not due: spin */ }
+                ev.send_tick = due;  // INTENDED time, never actual (CO fix)
+                while (!market->push(ev)) { /* full: spin, lossless */ }
+                ++emitted;
+            }
+        } else
+#endif  // __aarch64__
+        {
+            for (std::uint64_t i = 0; i < n_events; ++i) {
+                MarketEvent ev = sim.next();
+                while (!market->push(ev)) { /* full: spin, lossless */ }
+                ++emitted;
+            }
         }
         producing_done.store(true, std::memory_order_release);
         r.events_emitted = emitted;

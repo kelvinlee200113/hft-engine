@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -967,12 +968,14 @@ TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
     };
 
     // seq 0: a real Add at price 100, qty 5 on the bid.
-    feed(MarketEvent{0, 0, 5, 100, MarketOp::Add, Side::Bid});
+    feed(MarketEvent{.seq = 0, .order_id = 0, .send_tick = 0, .qty = 5,
+                     .price_idx = 100, .op = MarketOp::Add, .side = Side::Bid});
     ASSERT_EQ(book.best_bid_cached(), 100);
     ASSERT_EQ(book.mirror_qty(Side::Bid, 100), 5);
 
     // seq 0 again: a stale duplicate that, if applied, would add qty at 200.
-    feed(MarketEvent{0, 1, 7, 200, MarketOp::Add, Side::Bid});
+    feed(MarketEvent{.seq = 0, .order_id = 1, .send_tick = 0, .qty = 7,
+                     .price_idx = 200, .op = MarketOp::Add, .side = Side::Bid});
 
     EXPECT_EQ(tracker.dup_count(), 1u);
     EXPECT_EQ(tracker.expected_seq(), 1u);          // dup does not advance expected
@@ -1297,6 +1300,57 @@ TEST(Harness, VirtualCounterAdvancesAndBatchGlueProducesNs) {
     EXPECT_GT(bs.mean_per_op_ns, 0.0);
     EXPECT_TRUE(std::isfinite(bs.mean_per_op_ns));
     EXPECT_TRUE(std::isfinite(bs.stddev_ns));
+}
+#endif  // __aarch64__
+
+// --- T34: intended-send-time stamp + paced producer -------------------------
+
+// (69) Pacing math is pure and deterministic (cntfrq injected, no hardware):
+// event i's intended send tick is start + i*cntfrq/rate. At 24 MHz and 1M
+// events/sec the spacing is exactly 24 ticks; i=0 is due at start; the
+// schedule is monotone. This is the coordinated-omission-critical contract:
+// the schedule depends only on (start, i, rate), never on when pushes landed.
+TEST(PacedProducer, IntendedTickScheduleIsExactAndMonotone) {
+    constexpr std::uint64_t MHZ24 = 24'000'000ull;
+    constexpr std::uint64_t RATE  = 1'000'000ull;  // 1M events/sec
+    const std::uint64_t start = 1'000;
+
+    EXPECT_EQ(intended_send_tick(start, 0, MHZ24, RATE), start);
+    EXPECT_EQ(intended_send_tick(start, 1, MHZ24, RATE), start + 24);
+    EXPECT_EQ(intended_send_tick(start, 10, MHZ24, RATE), start + 240);
+
+    std::uint64_t prev = 0;
+    for (std::uint64_t i = 0; i < 1000; ++i) {
+        const std::uint64_t due = intended_send_tick(start, i, MHZ24, RATE);
+        EXPECT_GE(due, prev);  // monotone schedule
+        prev = due;
+    }
+}
+
+// (70) Paced engine run: at `rate` events/sec, n events cannot finish faster
+// than n/rate wall time — the producer waits for each event's intended tick.
+// Lossless invariants must survive pacing unchanged. ARM-only (the pacer reads
+// the hardware virtual counter).
+#if defined(__aarch64__)
+TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
+    constexpr std::uint64_t N    = 50'000;
+    constexpr std::uint64_t RATE = 500'000;  // -> floor of 0.1 s wall time
+    Engine engine(/*seed=*/42, /*strict=*/true);
+    engine.set_paced_rate(RATE);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    EngineResult r = engine.run(N);
+    const auto t1 = std::chrono::steady_clock::now();
+    const double secs = std::chrono::duration<double>(t1 - t0).count();
+
+    // Floor is (N-1)/rate, not N/rate: event i is due at start + i/rate, so
+    // the LAST event's deadline is (N-1)/rate after start. Asserting N/rate
+    // would flake on a machine that drains + joins within one 2 us interval.
+    EXPECT_GE(secs, static_cast<double>(N - 1) / RATE);
+    EXPECT_EQ(r.events_emitted, N);
+    EXPECT_EQ(r.events_received, N);  // lossless under pacing
+    EXPECT_EQ(r.gap_count, 0u);
+    EXPECT_EQ(r.dup_count, 0u);
 }
 #endif  // __aarch64__
 
