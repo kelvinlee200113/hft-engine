@@ -1,6 +1,10 @@
 # Build outputs
 build/
+build-gcc/
 build-tsan/
+
+# Local planning docs (kept out of the public showcase repo)
+docs/hft-engine-mvp-prd.md
 
 # Profiling output
 *.prof
