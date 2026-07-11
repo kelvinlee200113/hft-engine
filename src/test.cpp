@@ -16,6 +16,7 @@
 #include "price_level.hpp"
 #include "sequence_tracker.hpp"
 #include "spsc_ring.hpp"
+#include "wire_codec.hpp"
 
 #include <gtest/gtest.h>
 
@@ -1421,6 +1422,158 @@ TEST(Engine, RecordingIsOffByDefaultAndRequiresPacing) {
         EXPECT_FALSE(r.latency_valid);
         EXPECT_EQ(r.latency_samples, 0u);
     }
+}
+
+// --- T39: wire codec (MarketEvent <-> fixed-size datagram) ------------------
+
+// (74) Round-trip: encode -> decode reproduces every MarketEvent field exactly,
+// for both ops and both sides. The 64-bit fields carry distinct high bytes so a
+// truncated, reordered, or sign-extended field cannot round-trip by luck.
+TEST(WireCodec, RoundTripPreservesEveryField) {
+    const MarketEvent cases[] = {
+        {0x0102030405060708u, 0x1112131415161718u, 0x2122232425262728u,
+         LimitOrderBook::QTY_MAX, LimitOrderBook::MAX_LEVELS - 1,
+         MarketOp::Add, Side::Bid},
+        {0xFFFFFFFFFFFFFFFFu, 0u, 0u, 1, 0, MarketOp::Cancel, Side::Ask},
+    };
+    for (const MarketEvent& in : cases) {
+        std::uint8_t buf[WIRE_DATA_SIZE];
+        ASSERT_EQ(encode_event(in, buf), WIRE_DATA_SIZE);
+        const WireDecodeResult r = decode_datagram(buf, WIRE_DATA_SIZE);
+        ASSERT_EQ(r.status, WireDecodeStatus::Data);
+        EXPECT_EQ(r.event.seq, in.seq);
+        EXPECT_EQ(r.event.order_id, in.order_id);
+        EXPECT_EQ(r.event.send_tick, in.send_tick);
+        EXPECT_EQ(r.event.qty, in.qty);
+        EXPECT_EQ(r.event.price_idx, in.price_idx);
+        EXPECT_EQ(r.event.op, in.op);
+        EXPECT_EQ(r.event.side, in.side);
+    }
+}
+
+// (75) The wire format is a CONTRACT (little-endian, fixed offsets), not an
+// accident of struct layout: pin the exact bytes of one representative event so
+// a native-endian or offset-shuffling encoder cannot pass by round-tripping.
+TEST(WireCodec, WireLayoutIsLittleEndianAtFixedOffsets) {
+    const MarketEvent in{0x0102030405060708u, 0x1112131415161718u,
+                         0x2122232425262728u, 0x0304, 0x0102,
+                         MarketOp::Cancel, Side::Ask};
+    std::uint8_t buf[WIRE_DATA_SIZE];
+    encode_event(in, buf);
+    EXPECT_EQ(buf[0], static_cast<std::uint8_t>(WireMsgType::Data));
+    EXPECT_EQ(buf[1], 0x08);   // seq, least-significant byte first
+    EXPECT_EQ(buf[8], 0x01);   // seq, most-significant byte last
+    EXPECT_EQ(buf[9], 0x18);   // order_id LSB
+    EXPECT_EQ(buf[17], 0x28);  // send_tick LSB
+    EXPECT_EQ(buf[25], 0x04);  // qty LSB
+    EXPECT_EQ(buf[29], 0x02);  // price_idx LSB
+    EXPECT_EQ(buf[30], 0x01);  // price_idx MSB
+    EXPECT_EQ(buf[31], static_cast<std::uint8_t>(MarketOp::Cancel));
+    EXPECT_EQ(buf[32], static_cast<std::uint8_t>(Side::Ask));
+}
+
+// (76) Exact-size datagrams only: every truncation of a valid data datagram,
+// the empty datagram, and an oversized one are all rejected as Malformed. UDP
+// preserves message boundaries, so a wrong length is corruption, not framing.
+TEST(WireCodec, TruncatedOversizedAndEmptyAreRejected) {
+    const MarketEvent in{1, 2, 3, 4, 5, MarketOp::Add, Side::Bid};
+    std::uint8_t data[WIRE_DATA_SIZE];
+    encode_event(in, data);
+    std::uint8_t big[WIRE_DATA_SIZE + 8] = {};  // valid payload + zero tail
+    std::memcpy(big, data, WIRE_DATA_SIZE);
+    for (std::size_t len = 0; len < WIRE_DATA_SIZE; ++len) {
+        if (len == WIRE_EOS_SIZE) continue;  // 1 byte is the EOS size, tested in (80)
+        EXPECT_EQ(decode_datagram(big, len).status, WireDecodeStatus::Malformed)
+            << "truncated len=" << len;
+    }
+    EXPECT_EQ(decode_datagram(big, WIRE_DATA_SIZE + 1).status,
+              WireDecodeStatus::Malformed);  // oversized
+    EXPECT_EQ(decode_datagram(big, 0).status, WireDecodeStatus::Malformed);
+}
+
+// (77) Range validation, price axis: the decoder enforces the book's OWN bound
+// (price_idx < MAX_LEVELS) and rejects rather than clamps — an out-of-range
+// index must never reach add_order's asserted precondition. Encode does not
+// validate (it trusts the in-process simulator), which is exactly what lets the
+// test forge hostile datagrams through the public seam.
+TEST(WireCodec, OutOfRangePriceIdxIsRejectedAtTheBoundary) {
+    MarketEvent ev{1, 2, 3, 4, LimitOrderBook::MAX_LEVELS - 1,
+                   MarketOp::Add, Side::Bid};
+    std::uint8_t buf[WIRE_DATA_SIZE];
+    encode_event(ev, buf);
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Data);  // last valid index accepted
+    ev.price_idx = LimitOrderBook::MAX_LEVELS;  // first invalid index
+    encode_event(ev, buf);
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+    ev.price_idx = 0xFFFF;
+    encode_event(ev, buf);
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+}
+
+// (78) Range validation, qty: [1, QTY_MAX] exactly. Zero, QTY_MAX+1, and a
+// negative qty (whose two's-complement wire image is a huge unsigned value)
+// are all rejected; both closed-interval endpoints are accepted.
+TEST(WireCodec, QtyOutsideOneToMaxIsRejected) {
+    MarketEvent ev{1, 2, 3, 1, 5, MarketOp::Add, Side::Bid};
+    std::uint8_t buf[WIRE_DATA_SIZE];
+    const auto status_of = [&](std::int32_t qty) {
+        ev.qty = qty;
+        encode_event(ev, buf);
+        return decode_datagram(buf, WIRE_DATA_SIZE).status;
+    };
+    EXPECT_EQ(status_of(1), WireDecodeStatus::Data);
+    EXPECT_EQ(status_of(LimitOrderBook::QTY_MAX), WireDecodeStatus::Data);
+    EXPECT_EQ(status_of(0), WireDecodeStatus::Malformed);
+    EXPECT_EQ(status_of(LimitOrderBook::QTY_MAX + 1), WireDecodeStatus::Malformed);
+    EXPECT_EQ(status_of(-1), WireDecodeStatus::Malformed);
+}
+
+// (79) Enum bytes and the type tag: op/side bytes beyond their last enumerator
+// are rejected, as is an unknown leading type byte — a datagram from a
+// different (or future) protocol version must not decode as data.
+TEST(WireCodec, BadOpSideAndTypeBytesAreRejected) {
+    const MarketEvent ok{1, 2, 3, 4, 5, MarketOp::Add, Side::Bid};
+    std::uint8_t buf[WIRE_DATA_SIZE];
+
+    MarketEvent ev = ok;
+    ev.op = static_cast<MarketOp>(2);  // first value past Cancel
+    encode_event(ev, buf);
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+
+    ev = ok;
+    ev.side = static_cast<Side>(0xFF);
+    encode_event(ev, buf);
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+
+    encode_event(ok, buf);
+    buf[0] = 0x00;  // unknown type tag on an otherwise valid data payload
+    EXPECT_EQ(decode_datagram(buf, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+}
+
+// (80) End-of-stream: the 1-byte control datagram decodes as Eos, is distinct
+// from every data decode, and is itself size-exact — an EOS tag with trailing
+// bytes or a data-sized EOS is Malformed, never a silent shutdown signal.
+TEST(WireCodec, EosEncodesDecodesAndIsSizeExact) {
+    std::uint8_t eos[WIRE_EOS_SIZE];
+    ASSERT_EQ(encode_eos(eos), WIRE_EOS_SIZE);
+    EXPECT_EQ(decode_datagram(eos, WIRE_EOS_SIZE).status, WireDecodeStatus::Eos);
+
+    std::uint8_t padded[WIRE_DATA_SIZE] = {};
+    padded[0] = static_cast<std::uint8_t>(WireMsgType::Eos);
+    EXPECT_EQ(decode_datagram(padded, 2).status, WireDecodeStatus::Malformed);
+    EXPECT_EQ(decode_datagram(padded, WIRE_DATA_SIZE).status,
+              WireDecodeStatus::Malformed);
+
+    const MarketEvent in{1, 2, 3, 4, 5, MarketOp::Add, Side::Bid};
+    std::uint8_t data[WIRE_DATA_SIZE];
+    encode_event(in, data);
+    EXPECT_NE(decode_datagram(data, WIRE_DATA_SIZE).status, WireDecodeStatus::Eos);
 }
 
 // main() is provided by GTest::gtest_main (linked in CMakeLists.txt).
