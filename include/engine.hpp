@@ -12,8 +12,8 @@
 //   - Shutdown is data-driven (completion), NOT cancellation: each producer
 //     sets an atomic<bool> done flag with release AFTER its last push; each
 //     consumer drains until (ring empty AND predecessor done), reading the flag
-//     with acquire. The release-after-last-push / acquire-then-drain pairing is
-//     what guarantees no tail event is lost on shutdown.
+//     with acquire and then rechecking the ring. The post-acquire recheck makes
+//     the producer's final publication visible before declaring the ring drained.
 //   - Threads pinned to cores 0/1/2 via pthread_setaffinity_np (Linux/VM only);
 //     pinning makes the rings' cache-line padding pay off (no false sharing
 //     across cores). Best-effort: correctness does not depend on it.
@@ -44,6 +44,25 @@
 #include "market_event.hpp"
 #include "sequence_tracker.hpp"
 #include "types.hpp"
+
+enum class DrainState { Item, Retry, Drained };
+
+// Try to pop one item from an SPSC ring whose producer publishes `done` only
+// after its final successful push. A failed pop before the acquire-load cannot
+// prove the ring is drained: the final push may land between those operations.
+// After observing done=true, recheck once. The acquire synchronizes with the
+// producer's release and makes every earlier ring publication visible to that
+// second pop.
+template <typename Ring, typename Item>
+DrainState pop_or_drained(Ring& ring, const std::atomic<bool>& done, Item& out) {
+    if (ring.pop(out)) {
+        return DrainState::Item;
+    }
+    if (!done.load(std::memory_order_acquire)) {
+        return DrainState::Retry;
+    }
+    return ring.pop(out) ? DrainState::Item : DrainState::Drained;
+}
 
 // Per-run tallies. Each field is written by exactly one thread and read only
 // after join() establishes happens-before, and distinct fields are distinct
@@ -216,7 +235,8 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
         auto last_tick = std::chrono::steady_clock::now();   // window start
         while (true) {
             MarketEvent ev;
-            if (market->pop(ev)) {
+            const DrainState state = pop_or_drained(*market, producing_done, ev);
+            if (state == DrainState::Item) {
                 const std::uint64_t expected = tracker.expected_seq();
                 const SequenceTracker::Action action = tracker.classify(ev.seq);
                 if (action == SequenceTracker::Action::Process) {
@@ -279,8 +299,8 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                 ++received;
                 continue;
             }
-            if (producing_done.load(std::memory_order_acquire)) {
-                break;  // empty AND producer done -> nothing left
+            if (state == DrainState::Drained) {
+                break;
             }
         }
         // T17 shutdown summary: two messages of unbounded counters (NOT packed
@@ -310,7 +330,8 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
         pin_to_core(2);
         LogMessage msg;
         while (true) {
-            if (logr->pop(msg)) {
+            const DrainState state = pop_or_drained(*logr, consuming_done, msg);
+            if (state == DrainState::Item) {
                 std::fputs(logger.render(msg).c_str(), stderr);
                 std::fputc('\n', stderr);
                 // T17: tally what we rendered, by tag. T3 is the sole writer of
@@ -322,7 +343,7 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                 }
                 continue;
             }
-            if (consuming_done.load(std::memory_order_acquire)) {
+            if (state == DrainState::Drained) {
                 break;
             }
             std::this_thread::sleep_for(std::chrono::microseconds(50));

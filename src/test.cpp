@@ -1077,6 +1077,35 @@ TEST(ColdPathLogger, RendersGapMessageFromTagAndNumbers) {
 
 // --- T16: Engine — 3-thread pipeline wiring + CPU pinning ------------------
 
+// Deterministic model of the shutdown race: the first pop observes an empty
+// ring, then the producer's completion publication makes its final item
+// visible before the completion flag is checked. A correct drain operation
+// must recheck the ring after observing completion instead of reporting that
+// the ring is drained.
+struct FinalItemAfterCompletionRing {
+    int pop_calls = 0;
+
+    bool pop(int& out) {
+        ++pop_calls;
+        if (pop_calls == 1) return false;
+        if (pop_calls == 2) {
+            out = 42;
+            return true;
+        }
+        return false;
+    }
+};
+
+TEST(EngineShutdown, CompletionObservationRechecksRingForFinalItem) {
+    FinalItemAfterCompletionRing ring;
+    std::atomic<bool> producer_done{true};
+    int out = -1;
+
+    EXPECT_EQ(pop_or_drained(ring, producer_done, out), DrainState::Item);
+    EXPECT_EQ(out, 42);
+    EXPECT_EQ(ring.pop_calls, 2);
+}
+
 // (59) T16 tracer bullet / acceptance smoke: the full pipeline (T1 sim ->
 // market ring -> T2 LOB owner + SequenceTracker -> log ring -> T3 logger) runs
 // 1M events end-to-end. Lossless market ring (T1 spins on full) => every event
