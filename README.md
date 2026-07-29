@@ -32,6 +32,7 @@ logger drains the second ring and does all formatting/I/O off the hot path.
 | **SPSC ring buffer** | Header-only bounded lock-free queue. Acquire/release publication, monotonic sequence counters, cache-line padding to kill false sharing, cached peer position to avoid a cross-core load per op. |
 | **Limit order book** | Single-thread-owned. Fixed-capacity bid/ask levels, an open-addressed order index with backward-shift deletion, cached best bid/ask. No matching — crossing orders are rejected. |
 | **Market-data simulator** | Generates fixed-size synthetic events into the events ring. |
+| **Sequence handling** | Supports deterministic event replay. Duplicate events are dropped, and a sequence gap stops the run. |
 | **Cold-path logger** | Hands fixed-size log records off the hot path; formatting happens on its own thread. |
 | **Fuzzer + benchmarks** | Seeded, deterministic fuzzing with replay, plus relative microbenchmarks. |
 
@@ -206,10 +207,13 @@ build VM, extrapolating 100M ops to ~1.4 s book-only — far under the 8-hour la
 
 ## Scope
 
+In scope: synthetic in-process event processing and deterministic replay.
+
 Out of scope (deliberately, not "not yet"):
 
 - no matching-engine semantics — `add_order` rejects crossing orders
 - no real feed handler / exchange connectivity — market data is synthetic and in-process
+- no production market-data recovery through retransmission, redundant feeds, or snapshots
 - UDP, kernel bypass, RDMA
 - AVX (the engine targets ARM/NEON), AVX-512
 - an OMS / order-management layer

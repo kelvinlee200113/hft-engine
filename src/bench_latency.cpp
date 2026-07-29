@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
     // only the wall time is used). Returns events/s, or 0 on invariant fail.
     auto timed_pass = [&](std::uint64_t rate, const char* label,
                           std::uint64_t p) -> double {
-        Engine engine(seed, /*strict=*/true);
+        Engine engine(seed);
         if (rate > 0) {
             engine.set_paced_rate(rate);
             engine.set_record_latency(true);
@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
     for (int k = 0; k < N_LOADS; ++k) {
         const std::uint64_t rate = static_cast<std::uint64_t>(
             max_tp * static_cast<double>(PCTS[k]) / 100.0);
-        Engine engine(seed, /*strict=*/true);
+        Engine engine(seed);
         engine.set_paced_rate(rate);
         engine.set_record_latency(true);
         const EngineResult r = engine.run(events);

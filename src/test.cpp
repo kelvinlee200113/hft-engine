@@ -931,11 +931,11 @@ TEST(MarketDataSim, SeqAndOrderIdAreIndependentMonotonicCounters) {
     EXPECT_LT(next_add_id, static_cast<OrderId>(N));  // cancels advanced seq, not ids
 }
 
-// (51) T14 tracer bullet: in strict mode, N strictly in-order events
+// (51) T14 tracer bullet: N strictly in-order events
 // (seq = 0,1,2,...) all classify as Process; neither integrity counter moves.
 // This is the clean-path baseline the gap/dup detection is measured against.
 TEST(SequenceTracker, CleanInOrderStreamAllProcess) {
-    SequenceTracker tracker(/*strict=*/true);
+    SequenceTracker tracker;
     constexpr std::uint64_t N = 10000;
     for (std::uint64_t s = 0; s < N; ++s) {
         EXPECT_EQ(tracker.classify(s), SequenceTracker::Action::Process)
@@ -951,13 +951,12 @@ TEST(SequenceTracker, CleanInOrderStreamAllProcess) {
 // the LimitOrderBook untouched. Pins "drop means the book never sees the event."
 TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
     LimitOrderBook  book;
-    SequenceTracker tracker(/*strict=*/false);
+    SequenceTracker tracker;
 
     // Owner-thread contract: apply to the book only when the tracker permits.
     auto feed = [&](const MarketEvent& e) {
         switch (tracker.classify(e.seq)) {
             case SequenceTracker::Action::Process:
-            case SequenceTracker::Action::Gap:  // gap-tolerant: still applied
                 if (e.op == MarketOp::Add)
                     book.add_order(e.side, e.price_idx, e.qty, e.order_id);
                 else
@@ -965,6 +964,8 @@ TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
                 break;
             case SequenceTracker::Action::DropDuplicate:
                 break;  // dropped: the book must not see it
+            case SequenceTracker::Action::Gap:
+                FAIL() << "unexpected sequence gap";
         }
     };
 
@@ -984,42 +985,14 @@ TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
     EXPECT_EQ(book.mirror_qty(Side::Bid, 200), 0);  // phantom add never happened
 }
 
-// (53) T14 criterion 3 (gap-tolerant): a forward jump (seq > expected) classifies
-// as Gap, bumps gap_count_, and advances expected_seq_ to seq+1 so the stream
-// resumes after the missed window.
-TEST(SequenceTracker, GapTolerantCountsAndResumesAfterMissedWindow) {
-    SequenceTracker tracker(/*strict=*/false);
-    ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
-    EXPECT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);      // skips 1..4
-    EXPECT_EQ(tracker.gap_count(), 1u);
-    EXPECT_EQ(tracker.dup_count(), 0u);
-    EXPECT_EQ(tracker.expected_seq(), 6u);  // seq + 1, NOT seq
-}
-
-// (54) T14 criterion 3 (strict): the same forward jump is flagged Gap and counted,
-// but expected_seq_ is NOT advanced — strict mode signals the caller to stop the
-// run rather than skip forward over the missed window.
-TEST(SequenceTracker, StrictGapFlagsAndCountsButDoesNotAdvance) {
-    SequenceTracker tracker(/*strict=*/true);
+TEST(SequenceTracker, GapFlagsAndCountsButDoesNotAdvance) {
+    SequenceTracker tracker;
     ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
     EXPECT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);
     EXPECT_EQ(tracker.gap_count(), 1u);
     EXPECT_EQ(tracker.expected_seq(), 1u);  // frozen: strict does not skip forward
 }
 
-// (55) T14 criterion 4 (off-by-one guard): in gap-tolerant mode, after a gap sets
-// expected = seq+1, the event AT seq+1 must Process, not re-flag as a gap. Guards
-// the advance arithmetic (seq+1 vs seq).
-TEST(SequenceTracker, PostGapContinuationProcessesNextSeq) {
-    SequenceTracker tracker(/*strict=*/false);
-    ASSERT_EQ(tracker.classify(0), SequenceTracker::Action::Process);  // expected -> 1
-    ASSERT_EQ(tracker.classify(5), SequenceTracker::Action::Gap);      // expected -> 6
-    EXPECT_EQ(tracker.classify(6), SequenceTracker::Action::Process);  // in-order again
-    EXPECT_EQ(tracker.gap_count(), 1u);     // no second gap
-    EXPECT_EQ(tracker.expected_seq(), 7u);
-}
-
-// --- T15: ColdPathLogger / LogMessage / log ring ---------------------------
 
 // (56) T15 tracer bullet: messages pushed via log_hot drain from the log ring
 // in FIFO order. log_hot is the hot-path SPSC push; the cold drain is modeled
@@ -1106,29 +1079,85 @@ TEST(EngineShutdown, CompletionObservationRechecksRingForFinalItem) {
     EXPECT_EQ(ring.pop_calls, 2);
 }
 
+TEST(EngineShutdown, ProducerBatchEndCapsAt64AndFinalCount) {
+    EXPECT_EQ(producer_batch_end(0, 0), 0);
+    EXPECT_EQ(producer_batch_end(0, 1), 1);
+    EXPECT_EQ(producer_batch_end(0, 64), 64);
+    EXPECT_EQ(producer_batch_end(0, 65), 64);
+    EXPECT_EQ(producer_batch_end(64, 65), 65);
+}
+
 // (59) T16 tracer bullet / acceptance smoke: the full pipeline (T1 sim ->
 // market ring -> T2 LOB owner + SequenceTracker -> log ring -> T3 logger) runs
 // 1M events end-to-end. Lossless market ring (T1 spins on full) => every event
 // received and clean sequencing; crossings stay under the documented <1% bound.
 TEST(Engine, EndToEndSmokeDeliversEveryEventLossless) {
-    Engine engine(/*seed=*/42, /*strict=*/true);
+    Engine engine(/*seed=*/42);
     const std::uint64_t N = 1'000'000;
     EngineResult r = engine.run(N);
     EXPECT_EQ(r.events_emitted, N);
     EXPECT_EQ(r.events_received, N);            // every event received
+    EXPECT_EQ(r.status, EngineStatus::Completed);
     EXPECT_EQ(r.gap_count, 0u);                 // lossless => clean sequencing
     EXPECT_EQ(r.dup_count, 0u);
     EXPECT_LT(r.rejected_crossings, N / 100);   // documented <1% bound
 }
 
-// --- T17: stats tick + shutdown counter dump -------------------------------
+TEST(Engine, SequenceGapStopsBeforeLaterEventsAreConsumed) {
+    const std::array<MarketEvent, 5> events{{
+        {.seq = 0, .order_id = 0, .send_tick = 0, .qty = 5,
+         .price_idx = 100, .op = MarketOp::Add, .side = Side::Bid},
+        {.seq = 1, .order_id = 1, .send_tick = 0, .qty = 7,
+         .price_idx = 200, .op = MarketOp::Add, .side = Side::Ask},
+        {.seq = 2, .order_id = 0, .send_tick = 0, .qty = 1,
+         .price_idx = 0, .op = MarketOp::Cancel, .side = Side::Bid},
+        {.seq = 4, .order_id = 2, .send_tick = 0, .qty = 3,
+         .price_idx = 90, .op = MarketOp::Add, .side = Side::Bid},
+        {.seq = 5, .order_id = 3, .send_tick = 0, .qty = 4,
+         .price_idx = 210, .op = MarketOp::Add, .side = Side::Ask},
+    }};
+
+    Engine engine(/*seed=*/42);
+    const EngineResult r = engine.run_events(events);
+
+    EXPECT_EQ(r.status, EngineStatus::SequenceGap);
+    EXPECT_EQ(r.gap_count, 1u);
+    EXPECT_EQ(r.events_received, 4u);
+    EXPECT_EQ(r.gap_lines, 1u);
+    EXPECT_EQ(r.final_active_orders, 1u);
+}
+
+TEST(Engine, SequenceGapCancelsProducerBeforeAFullRingCanDeadlock) {
+    constexpr std::size_t N = 2 * MARKET_RING_N;
+    std::vector<MarketEvent> events(N);
+    for (std::size_t i = 0; i < N; ++i) {
+        events[i] = MarketEvent{
+            .seq = i < 3 ? i : i + 1,
+            .order_id = 0,
+            .send_tick = 0,
+            .qty = 1,
+            .price_idx = 0,
+            .op = MarketOp::Cancel,
+            .side = Side::Bid,
+        };
+    }
+
+    Engine engine(/*seed=*/42);
+    const EngineResult r = engine.run_events(events);
+
+    EXPECT_EQ(r.status, EngineStatus::SequenceGap);
+    EXPECT_EQ(r.gap_count, 1u);
+    EXPECT_EQ(r.events_received, 4u);
+    EXPECT_LT(r.events_emitted, N);
+}
+
 
 // (60) T17 acceptance smoke: while the pipeline runs, T2 periodically packs a
 // stats snapshot into the log ring; at shutdown it pushes a two-message counter
 // summary. T3 renders both and tallies how many of each it produced. A 1M-event
 // run must tick at least once and emit exactly the two summary lines.
 TEST(Engine, EmitsPeriodicStatsAndShutdownSummary) {
-    Engine engine(/*seed=*/42, /*strict=*/true);
+    Engine engine(/*seed=*/42);
     EngineResult r = engine.run(1'000'000);
     EXPECT_GE(r.stats_lines, 1u);    // tick fired, T3 rendered it
     EXPECT_EQ(r.summary_lines, 2u);  // two-message shutdown summary
@@ -1365,7 +1394,7 @@ TEST(PacedProducer, IntendedTickScheduleIsExactAndMonotone) {
 TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
     constexpr std::uint64_t N    = 50'000;
     constexpr std::uint64_t RATE = 500'000;  // -> floor of 0.1 s wall time
-    Engine engine(/*seed=*/42, /*strict=*/true);
+    Engine engine(/*seed=*/42);
     engine.set_paced_rate(RATE);
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -1418,7 +1447,7 @@ TEST(Harness, PercentileRecorderReportsP999AndMax) {
 TEST(Engine, PacedRecordedRunYieldsOneOrderedSamplePerEvent) {
     constexpr std::uint64_t N    = 50'000;
     constexpr std::uint64_t RATE = 500'000;
-    Engine engine(/*seed=*/42, /*strict=*/true);
+    Engine engine(/*seed=*/42);
     engine.set_paced_rate(RATE);
     engine.set_record_latency(true);
     EngineResult r = engine.run(N);
@@ -1439,13 +1468,13 @@ TEST(Engine, PacedRecordedRunYieldsOneOrderedSamplePerEvent) {
 // so "now - 0" deltas would be garbage — the engine refuses to record them).
 TEST(Engine, RecordingIsOffByDefaultAndRequiresPacing) {
     {
-        Engine engine(/*seed=*/42, /*strict=*/true);
+        Engine engine(/*seed=*/42);
         EngineResult r = engine.run(100'000);
         EXPECT_FALSE(r.latency_valid);
         EXPECT_EQ(r.latency_samples, 0u);
     }
     {
-        Engine engine(/*seed=*/42, /*strict=*/true);
+        Engine engine(/*seed=*/42);
         engine.set_record_latency(true);  // but no paced rate
         EngineResult r = engine.run(100'000);
         EXPECT_FALSE(r.latency_valid);

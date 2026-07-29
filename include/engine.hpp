@@ -9,11 +9,12 @@
 //   - Two SPSC rings; each ring has exactly one producer and one consumer
 //     (T2 wears both hats: consumer of the market ring, producer of the log
 //     ring). Single-writer counters => cheap acquire/release, no CAS.
-//   - Shutdown is data-driven (completion), NOT cancellation: each producer
-//     sets an atomic<bool> done flag with release AFTER its last push; each
+//   - Normal completion is data-driven: each producer publishes a release-store
+//     done flag after its last push; each
 //     consumer drains until (ring empty AND predecessor done), reading the flag
 //     with acquire and then rechecking the ring. The post-acquire recheck makes
 //     the producer's final publication visible before declaring the ring drained.
+//   - A fatal sequence gap requests cooperative producer stop before shutdown.
 //   - Threads pinned to cores 0/1/2 via pthread_setaffinity_np (Linux/VM only);
 //     pinning makes the rings' cache-line padding pay off (no false sharing
 //     across cores). Best-effort: correctness does not depend on it.
@@ -29,6 +30,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
 #include <thread>
 
 #if defined(__linux__)
@@ -67,13 +71,18 @@ DrainState pop_or_drained(Ring& ring, const std::atomic<bool>& done, Item& out) 
 // Per-run tallies. Each field is written by exactly one thread and read only
 // after join() establishes happens-before, and distinct fields are distinct
 // memory locations — so plain (non-atomic) members are race-free here.
+enum class EngineStatus { Completed, SequenceGap };
+
 struct EngineResult {
+    EngineStatus  status             = EngineStatus::Completed;
     std::uint64_t events_emitted     = 0;  // T1: pushes into the market ring
     std::uint64_t events_received    = 0;  // T2: pops from the market ring
     std::uint64_t gap_count          = 0;  // T2: SequenceTracker gaps
     std::uint64_t dup_count          = 0;  // T2: SequenceTracker duplicates
     std::uint64_t log_drops          = 0;  // T2: log_hot returned false (Option A)
     std::size_t   rejected_crossings = 0;  // book: crossing add_orders bounced
+    std::size_t   final_active_orders = 0;
+    std::uint64_t gap_lines          = 0;
     std::uint64_t stats_lines        = 0;  // T3: Stats messages rendered
     std::uint64_t summary_lines      = 0;  // T3: Summary messages rendered
     // T35 tick-to-book latency (paced + recording runs only). Finalized on the
@@ -96,15 +105,26 @@ struct EngineResult {
 // window (not time-based): the per-event cost is a counter bump + compare, and
 // we read the clock exactly once per window to derive ops/sec.
 inline constexpr std::uint64_t STATS_INTERVAL = 1u << 16;  // 65536
+inline constexpr std::uint64_t PRODUCER_BATCH_SIZE = 64;
+
+inline constexpr std::uint64_t producer_batch_end(std::uint64_t batch_begin,
+                                                  std::uint64_t n_events) {
+    const std::uint64_t remaining = n_events - batch_begin;
+    return batch_begin +
+           (remaining < PRODUCER_BATCH_SIZE ? remaining : PRODUCER_BATCH_SIZE);
+}
 
 class Engine {
 public:
-    explicit Engine(std::uint64_t seed, bool strict = true)
-        : seed_(seed), strict_(strict) {}
+    explicit Engine(std::uint64_t seed) : seed_(seed) {}
 
-    // Run the full pipeline for exactly n_events, block until every thread has
-    // finished and both rings are drained, then return the tallies.
+    // On success, process n_events and drain both rings. On a sequence gap,
+    // stop before further book mutation, drain logging, and return failure;
+    // queued market events are abandoned.
     EngineResult run(std::uint64_t n_events);
+
+    // Replay an explicit event sequence through the same three-thread pipeline.
+    EngineResult run_events(std::span<const MarketEvent> events);
 
     // T34: pace the producer at a fixed offered rate (events/sec). Event i is
     // pushed no earlier than its intended send tick (start + i*cntfrq/rate)
@@ -126,6 +146,9 @@ public:
     void set_record_latency(bool on) { record_latency_ = on; }
 
 private:
+    template <typename NextEvent>
+    EngineResult run_source(std::uint64_t n_events, NextEvent next_event);
+
     // Best-effort pin of the CURRENT thread to one core. Linux-only
     // (pthread_setaffinity_np); a no-op elsewhere. Failure is non-fatal — the
     // pipeline is correct unpinned; pinning only affects cache locality.
@@ -141,24 +164,37 @@ private:
     }
 
     std::uint64_t seed_;
-    bool          strict_;
     std::uint64_t paced_rate_     = 0;      // events/sec; 0 = free-run (T34)
     bool          record_latency_ = false;  // tick-to-book recording (T35)
 };
 
 inline EngineResult Engine::run(std::uint64_t n_events) {
-    // Rings + book are heap-allocated: each dwarfs a sane stack frame (market
-    // ring ~2 MB, log ring 512 KB) and must outlive every thread below.
+    MarketDataSimulator sim(seed_);
+    return run_source(n_events, [&sim] { return sim.next(); });
+}
+
+inline EngineResult Engine::run_events(std::span<const MarketEvent> events) {
+    return run_source(events.size(),
+                      [events, cursor = std::size_t{0}]() mutable {
+                          return events[cursor++];
+                      });
+}
+
+template <typename NextEvent>
+inline EngineResult Engine::run_source(std::uint64_t n_events,
+                                       NextEvent next_event) {
+    // These objects are large and must outlive all worker threads.
     auto market = std::make_unique<MarketRing>();
     auto logr   = std::make_unique<LogRing>();
     auto book   = std::make_unique<LimitOrderBook>();
 
-    MarketDataSimulator sim(seed_);
-    SequenceTracker     tracker(strict_);
+    SequenceTracker     tracker;
     ColdPathLogger      logger;
 
     std::atomic<bool> producing_done{false};  // T1 announces -> T2 reads
     std::atomic<bool> consuming_done{false};  // T2 announces -> T3 reads
+    // T2 publishes this before consuming_done; T3 reads it only after acquire.
+    std::optional<LogMessage> terminal_log;
 
     EngineResult r;
 
@@ -186,13 +222,13 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
 
     // --- T1: producer (core 0) — USER-DICTATED hot path -------------------
     // Outer loop bounded by the event count N; inner loop spins on a full ring
-    // (lossless: retry the same event until it lands, never drop). The done
-    // flag is published last, after the final push.
+    // during normal completion. A fatal sequence gap requests cooperative stop;
+    // the done flag is published after the producer's final successful push.
     //
     // T34 paced mode (paced_rate_ > 0): spin until event i's intended send
     // tick, then stamp that intended time into the event. Free-run keeps the
     // pre-T34 loop body exactly: no counter reads, stamp stays 0.
-    std::jthread t1([&] {
+    std::jthread t1([&](std::stop_token stop_token) {
         pin_to_core(0);
         std::uint64_t emitted = 0;
 #if defined(__aarch64__)
@@ -200,21 +236,45 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
             const std::uint64_t cntfrq = read_counter_frequency();
             const std::uint64_t start  = read_virtual_count();
             for (std::uint64_t i = 0; i < n_events; ++i) {
-                MarketEvent ev = sim.next();
+                if (stop_token.stop_requested()) break;
+                MarketEvent ev = next_event();
                 const std::uint64_t due =
                     intended_send_tick(start, i, cntfrq, paced_rate_);
-                while (read_virtual_count() < due) { /* not due: spin */ }
-                ev.send_tick = due;  // INTENDED time, never actual (CO fix)
-                while (!market->push(ev)) { /* full: spin, lossless */ }
+                while (read_virtual_count() < due) {
+                    if (stop_token.stop_requested()) break;
+                }
+                if (stop_token.stop_requested()) break;
+                ev.send_tick = due;
+                bool pushed = market->push(ev);
+                while (!pushed) {
+                    if (stop_token.stop_requested()) break;
+                    pushed = market->push(ev);
+                }
+                if (!pushed) break;
                 ++emitted;
             }
         } else
 #endif  // __aarch64__
         {
-            for (std::uint64_t i = 0; i < n_events; ++i) {
-                MarketEvent ev = sim.next();
-                while (!market->push(ev)) { /* full: spin, lossless */ }
-                ++emitted;
+            std::uint64_t i = 0;
+            bool stop_producing = false;
+            while (i < n_events && !stop_producing) {
+                if (stop_token.stop_requested()) break;
+                const std::uint64_t batch_end = producer_batch_end(i, n_events);
+                while (i < batch_end) {
+                    MarketEvent ev = next_event();
+                    bool pushed = market->push(ev);
+                    while (!pushed) {
+                        if (stop_token.stop_requested()) {
+                            stop_producing = true;
+                            break;
+                        }
+                        pushed = market->push(ev);
+                    }
+                    if (!pushed) break;
+                    ++emitted;
+                    ++i;
+                }
             }
         }
         producing_done.store(true, std::memory_order_release);
@@ -237,6 +297,7 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
             MarketEvent ev;
             const DrainState state = pop_or_drained(*market, producing_done, ev);
             if (state == DrainState::Item) {
+                ++received;
                 const std::uint64_t expected = tracker.expected_seq();
                 const SequenceTracker::Action action = tracker.classify(ev.seq);
                 if (action == SequenceTracker::Action::Process) {
@@ -262,11 +323,12 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                         ++log_drops;
                     }
                 } else {  // Gap
-                    if (!log_hot(*logr, LogMessage{
-                            static_cast<std::uint16_t>(LogTag::SeqGap),
-                            0, expected, ev.seq, 0})) {
-                        ++log_drops;
-                    }
+                    r.status = EngineStatus::SequenceGap;
+                    t1.request_stop();
+                    terminal_log = LogMessage{
+                        static_cast<std::uint16_t>(LogTag::SeqGap),
+                        0, expected, ev.seq, 0};
+                    break;
                 }
                 // T17 stats tick: once per STATS_INTERVAL processed events,
                 // snapshot book/index health into one bit-packed Stats message.
@@ -296,7 +358,6 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                         ++log_drops;
                     }
                 }
-                ++received;
                 continue;
             }
             if (state == DrainState::Drained) {
@@ -320,6 +381,7 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
         r.dup_count          = tracker.dup_count();
         r.log_drops          = log_drops;
         r.rejected_crossings = book->rejected_crossings();
+        r.final_active_orders = book->index_active_count();
     });
 
     // --- T3: cold-path logger (core 2) — scaffolding ----------------------
@@ -340,10 +402,17 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
                     ++r.stats_lines;
                 } else if (static_cast<LogTag>(msg.tag) == LogTag::Summary) {
                     ++r.summary_lines;
+                } else if (static_cast<LogTag>(msg.tag) == LogTag::SeqGap) {
+                    ++r.gap_lines;
                 }
                 continue;
             }
             if (state == DrainState::Drained) {
+                if (terminal_log) {
+                    std::fputs(logger.render(*terminal_log).c_str(), stderr);
+                    std::fputc('\n', stderr);
+                    ++r.gap_lines;
+                }
                 break;
             }
             std::this_thread::sleep_for(std::chrono::microseconds(50));
@@ -358,10 +427,9 @@ inline EngineResult Engine::run(std::uint64_t n_events) {
     // T36: pipeline window closes at last join — finalize below is excluded.
     r.pipeline_ticks = read_virtual_count() - pipeline_start;
 
-    // T35: finalize (sort, ticks->ns, percentiles) strictly after join — the
-    // expensive pass never touches any thread's hot loop. Sample count equals
-    // T2's Process count; in a nominal lossless run that is every event.
-    if (recording && latency_rec->count() > 0) {
+    // Sort and convert samples after all threads have joined.
+    if (r.status == EngineStatus::Completed && recording &&
+        latency_rec->count() > 0) {
         r.latency_samples = latency_rec->count();
         r.latency         = latency_rec->finalize(read_counter_frequency());
         r.latency_valid   = true;
