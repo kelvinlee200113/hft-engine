@@ -1,9 +1,4 @@
-// hft-engine-mvp — T25 benchmark metadata emitter.
-//
-// Prints the `bench_results.md` measurement-environment header from the LIVE
-// ARM virtual counter (cntfrq_el0). Reproducible artifact generator:
-//   ./build/hft_bench_meta > bench_results.md
-// All numbers are read from hardware here; the six T26 results are appended.
+// Emits benchmark metadata from the ARM virtual counter.
 #include <iostream>
 
 #include "bench_harness.hpp"

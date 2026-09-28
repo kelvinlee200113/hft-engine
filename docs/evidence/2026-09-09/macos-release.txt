@@ -1,0 +1,4 @@
+[==========] 101 tests from 22 test suites ran. (6273 ms total)
+[  PASSED  ] 101 tests.
+OK: single-thread push/pop round-trip correct
+hft_fuzz seed=42 iters=100000000 CLEAN | adds=48748643 cancels=48748579 dup_rejects=1251365 unknown_rejects=1251343 crossing_rejects=0

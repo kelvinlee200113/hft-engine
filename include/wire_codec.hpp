@@ -1,28 +1,14 @@
-// hft-engine-mvp — wire codec (T39): MarketEvent <-> fixed-size datagram.
-//
-// The one new seam of the UDP-ingress milestone (T38 spec): a pure, socket-free
-// encode/decode between MarketEvent and a little-endian datagram payload, plus
-// the end-of-stream control datagram. The wire format is an explicit contract
-// (field-wise serialization at fixed offsets), NOT a memcpy of struct layout —
-// so it survives padding, endianness, and compiler differences by construction.
-//
-// Trust boundary: encode trusts its caller (the in-process simulator only
-// produces valid events); decode treats the wire as HOSTILE. Every range the
-// book asserts (price_idx, qty, the enum bytes) is validated against the
-// book's own public constants, and a violation is an observable Malformed
-// result — reject, never clamp, no assert on the reject path. This is what
-// keeps untrusted bytes from ever reaching add_order's asserted preconditions.
+// Socket-free codec for fixed-size little-endian MarketEvent datagrams.
+// Encoding trusts in-process events; decoding validates all external fields.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
-#include "limit_order_book.hpp"  // MAX_LEVELS, QTY_MAX: the validation bounds
+#include "limit_order_book.hpp"
 #include "market_event.hpp"
 
-// Leading type tag of every datagram. Deliberately non-zero values: an
-// all-zeros datagram (a classic corruption/misconfig artifact) can never
-// decode as anything.
+// Non-zero tags keep an all-zero datagram invalid.
 enum class WireMsgType : std::uint8_t { Data = 0x01, Eos = 0x02 };
 
 // Wire layout, little-endian at fixed offsets (widest-first, mirroring the
@@ -36,8 +22,7 @@ enum class WireMsgType : std::uint8_t { Data = 0x01, Eos = 0x02 };
 //   [31]     op         u8
 //   [32]     side       u8
 inline constexpr std::size_t WIRE_DATA_SIZE = 33;
-// EOS is the bare type tag. Its size differs from data on purpose: even a
-// receiver that ignored the tag could not mistake one for the other.
+// EOS is a one-byte control datagram.
 inline constexpr std::size_t WIRE_EOS_SIZE = 1;
 
 enum class WireDecodeStatus : std::uint8_t { Data, Eos, Malformed };
@@ -49,9 +34,7 @@ struct WireDecodeResult {
 
 namespace wire_detail {
 
-// Byte-wise LE store/load: portable regardless of host endianness. Once
-// inlined with the constant nbytes below, GCC/Clang typically recognize the
-// byte-assembly idiom and emit a single load/store on little-endian targets.
+// Byte-wise helpers keep the format independent of host endianness.
 inline void store_le(std::uint8_t* p, std::uint64_t v, std::size_t nbytes) {
     for (std::size_t i = 0; i < nbytes; ++i)
         p[i] = static_cast<std::uint8_t>(v >> (8 * i));
@@ -66,8 +49,7 @@ inline std::uint64_t load_le(const std::uint8_t* p, std::size_t nbytes) {
 
 }  // namespace wire_detail
 
-// Serialize one event into a data datagram. No validation here (see the trust
-// boundary above). Returns the payload length to hand straight to sendto().
+// Serialize one trusted in-process event.
 inline std::size_t encode_event(const MarketEvent& ev,
                                 std::uint8_t (&out)[WIRE_DATA_SIZE]) {
     using wire_detail::store_le;
@@ -88,15 +70,12 @@ inline std::size_t encode_eos(std::uint8_t (&out)[WIRE_EOS_SIZE]) {
     return WIRE_EOS_SIZE;
 }
 
-// Decode one received datagram. Exact-size only: a data datagram is exactly
-// WIRE_DATA_SIZE bytes, EOS exactly WIRE_EOS_SIZE — anything else (truncated,
-// oversized, empty, unknown tag, out-of-range field) is Malformed.
-//
-// PRECONDITION on the caller: `len` must be the TRUE datagram length. A UDP
+// Exact-size decode; malformed tags, lengths, and fields are rejected.
+// `len` must be the true datagram length. A UDP
 // receiver reading into a buffer of exactly WIRE_DATA_SIZE bytes cannot
 // satisfy this — the kernel silently truncates a longer datagram and reports
 // the truncated length, so a forged oversized packet would decode as Data.
-// The receiver (T41) must recv into a buffer strictly larger than
+// The receiver must recv into a buffer strictly larger than
 // WIRE_DATA_SIZE (or use MSG_TRUNC) for the oversize rejection to hold.
 inline WireDecodeResult decode_datagram(const std::uint8_t* buf,
                                         std::size_t len) {
@@ -112,14 +91,7 @@ inline WireDecodeResult decode_datagram(const std::uint8_t* buf,
         buf[0] != static_cast<std::uint8_t>(WireMsgType::Data))
         return r;
 
-    // Validate BEFORE constructing the event: bounds are the book's public
-    // constants, checked in the unsigned wire domain so a negative qty's huge
-    // two's-complement image fails the same [1, QTY_MAX] test.
-    //
-    // The enum bounds below assume Cancel and Ask are the LAST enumerators
-    // with these exact values; the assert makes growing either enum a
-    // compile error here, forcing a deliberate wire-contract revision
-    // instead of a silent encode/decode asymmetry.
+    // Keep enum validation synchronized with the wire contract.
     static_assert(static_cast<std::uint8_t>(MarketOp::Cancel) == 1 &&
                       static_cast<std::uint8_t>(Side::Ask) == 1,
                   "wire enum validation bounds are stale — revise the wire "

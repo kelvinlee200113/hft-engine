@@ -1,9 +1,16 @@
 # Benchmark results — hft-engine-mvp
 
-Relative/throughput measurements only — this is a UTM VM; no absolute-latency
-claims are made from it (see CONTEXT.md "Relative Benchmark").
+> **Historical results.** The tables below predate the September 2026 fixes to
+> book-failure accounting, simulator validity, prefetch bounds, and affinity
+> validation. They are not validation or performance evidence for the repaired
+> checkout. Keep their collection dates; record new runs separately.
+> See [September 9 verification](docs/verification-2026-09-09.md) for the repaired
+> source snapshot and separate Docker measurements.
 
-## Measurement environment — virtual-counter harness (T25)
+Relative/throughput measurements only — this is a UTM VM; no absolute-latency
+claims are made from it (see [README](README.md#results)).
+
+## Measurement environment — virtual-counter harness
 
 - Timer: ARM `cntvct_el0` virtual count register — a virtual *count* register, **not** a CPU cycle counter. Units are nanoseconds; raw ticks are converted via `ticks_to_ns`, never reported as cycles.
 - `cntfrq_el0`: 24000000 Hz
@@ -16,9 +23,9 @@ claims are made from it (see CONTEXT.md "Relative Benchmark").
 ### Methodology (timing modes + significance gate)
 
 - **Timing modes.** `per-op` (median per-op latency ≥ the resolution floor): time each op, sort raw ticks, convert to ns, report min / median / p99 / stddev. `batch-aggregate` (median per-op below the floor): time a batch of K ops, per-op = `batch_ns / K`, repeat R ≥ 30 times, report mean per-op ns + run-to-run stddev (no per-op p99).
-- **Significance gate.** A speedup is quoted only when **both** hold: (1) the baseline per-op is above the resolution floor, and (2) the bootstrap 95% CI for the baseline/optimized ratio excludes 1.0. A ratio of noisy means is not Gaussian, so the CI is built by nonparametric resampling, not σ-multiples. Otherwise the result is **"no measurable impact in this VM environment"** — a legitimate outcome, not a failure.
+- **Significance gate.** A speedup is quoted only when **both** hold: (1) the baseline measured interval (whole batch in batch mode) is above the resolution floor, and (2) the bootstrap 95% CI for the baseline/optimized ratio excludes 1.0. A ratio of noisy means is not Gaussian, so the CI is built by nonparametric resampling, not σ-multiples. Otherwise the result is **"no measurable impact in this VM environment"** — a legitimate outcome, not a failure.
 
-## Technique results — virtual-counter harness (T26)
+## Technique results — virtual-counter harness
 
 Each row declares its timing mode and either a CI-passing speedup (with bootstrap
 95% CI bounds) or the "no measurable impact in this VM environment" wording —
@@ -39,17 +46,18 @@ never a bare number. Variants live in one source per technique
 All numbers are real output of `./build/hft_bench_tech` on the VM (g++ 15, `-O3
 -march=native`, M4 under UTM); regenerate with that binary. The three 2-thread
 benchmarks (a1, a2, f) pin producer/consumer to separate cores (`spawn_pinned`,
-Linux `pthread_setaffinity_np`) so the contention signal is reproducible rather
-than scheduler-dependent.
+Linux `pthread_setaffinity_np`). The historical driver did not check affinity
+errors. The repaired driver aborts if a required pin fails; affinity does not
+eliminate host scheduling noise inside a VM.
 
 **Cache-line width (guest-vs-host disclosure).** (a) is measured at
-`CACHELINE = 128` — the Apple M4 host effective L1 line (T00). The Ubuntu arm64
+`CACHELINE = 128` — the Apple M4 host effective L1 line. The Ubuntu arm64
 guest's own probe reports 64; we pad to the **host** width, never the guest's
 report, because the silicon executing the code is the host's. Padding to 64
 would leave the counters straddling a single 128-B host line and false-share
 anyway. `TechniqueA.PaddingPolicySeparatesLinesAtCacheline` asserts the aligned
-layout actually separates the counters/slots by ≥ 128 B; if T00's host width
-were ever re-measured ≠ 128, this benchmark's padding policy must be re-derived
+layout actually separates the counters/slots by ≥ 128 B; if the host width
+were ever re-measured as something other than 128 B, the padding policy must be re-derived
 before the numbers can be quoted.
 
 Notes:
@@ -65,7 +73,7 @@ Notes:
   contention materializes, but intermittent:** ~1 run in 3 the packed baseline
   collapses to the padded level (a single-location `volatile` store is cheap
   enough that line ownership can settle). The robust, headline false-sharing
-  number is (a1); (a2) is reported as a family member with this honest caveat.
+  number is (a1); (a2) is reported with this caveat.
 - **(b)** The `%N` baseline sources its modulus `n` through a `volatile` so the
   compiler cannot constant-fold `% 1024` into a mask and erase the difference
   under test; both variants then take the same runtime `n`, isolating divide vs
@@ -75,18 +83,18 @@ Notes:
   clear the floor, and the ratio equals the per-op ratio. CI excludes 1.0 →
   quotable.
 - **(c)** Hot/cold stream (~1 in 64 elements take the rare cold path). The hint
-  only steers code layout, not the result. CI straddles 1.0 → the honest verdict
+  only steers code layout, not the result. CI straddles 1.0, so the result
   is no measurable impact: the M4 branch predictor already handles a predictable
   branch, so `[[likely]]/[[unlikely]]` buys nothing measurable here. This is a
   legitimate outcome, not a failure.
 - **(d)** Best-bid scan over the all-zero 1024-level dense mirror (worst case:
-  full traversal, returns `NO_BID`). The spec planned per-op mode, but a single
+  full traversal, returns `NO_BID`). A single
   full scan measured ~160 ns — *below* the 208 ns floor (the M4 retires >1
   level/cycle), so per-op timing is not resolvable. Measured correction: switched
   to **batch-aggregate** (K = 1000 scans/batch), where the per-scan cost is
   ~95–112 ns and the batch totals clear the floor. **Borderline:** the prefetch
   ratio flips run-to-run between ~0.99 (no impact) and ~1.07–1.11× (CI clears
-  1.0); it is not robustly significant, so the conservative honest verdict is no
+  1.0); it is not robustly significant, so the result is no
   measurable impact. A contiguous descending scan is already saturated by the
   hardware prefetcher, so `__builtin_prefetch` adds little beyond instruction
   overhead.
@@ -94,17 +102,16 @@ Notes:
   `vcgtq_s32` 4 lanes at a time vs a scalar loop. Same sub-floor reasoning as (d)
   → batch-aggregate. **Borderline / within noise:** across repeated runs the
   bootstrap CI straddled 1.0 in the majority, and when it cleared 1.0 the point
-  estimate was only ~1.01–1.12×. The conservative honest verdict is no measurable
+  estimate was only ~1.01–1.12×. The result is no measurable
   impact — g++ `-O3 -march=native` already auto-vectorizes the scalar loop, so
-  hand-written NEON intrinsics add nothing reliable on top. (e) is the designated
-  cut-lever (drops before (f) if Day 5 slips); this null result is part of why.
-- **(f)** **The signature Disruptor result (core, never cut).** A producer and a
+  hand-written NEON intrinsics add nothing reliable on top.
+- **(f)** A producer and a
   consumer thread are both busy, each spinning until it has transferred K = 2M
   items through a 1024-slot ring, pinned to separate cores; the whole transfer is
   timed (spawn→join) and per-item = total / K, batch-aggregate over R = 30
   transfers, bootstrap on the totals. Cache **off** = a cross-core acquire-load
   of the other side's sequence on every push/pop (~43 ns/item); cache **on** =
-  that load paid only on a cache miss (~3 ns/item). **~13.7× (CI 13.4–14.1),
+  that load paid only on apparent full/empty (~3 ns/item). **~13.7× (CI 13.4–14.1),
   stable across runs** (the pinned figure; unpinned runs measured higher,
   ~15–17×, but are less reproducible). Single source:
   `SPSCRingBuffer<T, N, UseCachedPosition>` (`include/spsc_ring.hpp`), default
@@ -119,11 +126,11 @@ Notes:
   `TechniqueA.PaddingPolicySeparatesLinesAtCacheline`): each optimization changes
   speed, never the answer.
 
-## Tick-to-book tail latency under paced load (T33–T36)
+## Tick-to-book tail latency under paced load
 
-End-to-end hot-path latency distribution — the "what's your p99, and at what
-offered load?" answer. Driver: `./build/hft_bench_latency` (regenerates
-everything quoted below; nothing hand-edited).
+End-to-end hot-path latency distribution at specified offered loads.
+Driver: `./build.sh latency` on the Linux benchmark VM emits the calibration
+and latency tables quoted below.
 
 ### Methodology
 
@@ -141,10 +148,10 @@ everything quoted below; nothing hand-edited).
 - **Cross-core clock validity.** T1 stamps, T2 subtracts; that is valid because
   `cntvct_el0` is architecturally synchronized across cores.
 - **Two-stage calibration; ladder rates derived, not asserted.** Stage (a):
-  free-run passes (recording off) measure the uninstrumented pipeline's max
+  five free-run passes (recording off) measure the uninstrumented pipeline's median
   throughput. Stage (b): saturation passes — recording ON, paced at an
-  unattainable rate (2× free-run max) so the pipeline free-runs with the full
-  measurement probe in place — measure the max sustainable throughput of the
+  unattainable rate (2× the free-run median) so the pipeline free-runs with the full
+  measurement probe in place — measure the median sustained throughput of the
   system *actually being measured*. The ladder offers ~25/50/80% of stage (b).
   Keying the ladder off stage (a) would be a trap: the per-event `isb` +
   counter reads are not free, and the upper rungs would quietly run beyond the
@@ -162,7 +169,7 @@ everything quoted below; nothing hand-edited).
   allocation, no `push_back` on the hot path. Finalization (sort, ticks→ns,
   percentiles) runs on the main thread after join.
 - **Why no per-hop percentiles.** The book apply alone measured ~14 ns/op
-  (T12) — far below the 208 ns resolution floor (5× the 41.67 ns tick), so
+ — far below the 208 ns resolution floor (5× the 41.67 ns tick), so
   per-hop percentiles would be quantization noise dressed as data. Only the
   end-to-end span is reported, and every sample is tick-quantized (a multiple
   of ~41.67 ns). Medians at these loads sit *below* the floor and are reported
@@ -171,44 +178,45 @@ everything quoted below; nothing hand-edited).
   (seed=42), same as the rest of the repo; the recorded *timings* are physical
   and vary run to run. Both halves of that split are intentional.
 - **Invariant gate.** The driver hard-fails (no table) unless every run is
-  lossless end to end: emitted == received == N, zero gaps, zero dups, and
-  sample count == events processed. The numbers below are from runs where all
-  of that held.
+  lossless end to end: emitted == received == applied == N, successful completion,
+  no book rejection, zero gaps, zero dups, and
+  sample count == events processed. This is the repaired driver's acceptance
+  rule. Historical runs below checked receipt and sequence counts only; they
+  did not establish the new applied-update invariant and must be remeasured.
+- **Repeated latency runs.** Each percentile in the table is the median of three
+  lossless 4,000,000-event runs at the same offered rate. This limits the influence
+  of a single VM scheduling pause without presenting the VM as bare metal. `max`
+  is the worst observed sample across all three runs, not a median.
 
-### Results (2026-07-10, canonical run of `./build/hft_bench_latency`)
+### Results (2026-07-30, canonical run of `./build.sh latency`)
 
-Calibration (4,000,000 events/pass, best of 3):
+Calibration (4,000,000 events/pass, median of 5):
 
 | Stage | Throughput |
 |---|---|
-| Free-run max (uninstrumented) | 60,563,735 events/s |
-| Max sustainable, recording on (ladder base) | 24,542,977 events/s |
-| Disclosed probe effect (`isb` + counter read per event, both threads) | 41% of free-run throughput retained |
+| Free-run median (uninstrumented) | 55,788,913 events/s |
+| Median sustained, recording on (ladder base) | 21,437,122 events/s |
+| Disclosed probe effect (`isb` + counter read per event, both threads) | 38% of free-run throughput retained |
 
 Tick-to-book latency by offered load:
 
-| Offered load | Rate (events/s) | Samples | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
-|---|---|---|---|---|---|---|
-| 25% | 6,135,744 | 4,000,000 | 83 | 33,292 | 57,792 | 321,833 |
-| 50% | 12,271,488 | 4,000,000 | 83 | 37,292 | 62,542 | 103,042 |
-| 80% | 19,634,381 | 4,000,000 | 125 | 186,708 | 322,375 | 362,417 |
+| Offered load | Rate (events/s) | Runs | Samples/run | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 25% | 5,359,280 | 3 | 4,000,000 | 83 | 23,042 | 53,167 | 276,458 |
+| 50% | 10,718,561 | 3 | 4,000,000 | 83 | 25,917 | 54,208 | 306,500 |
+| 80% | 17,149,697 | 3 | 4,000,000 | 83 | 33,958 | 122,583 | 401,250 |
 
 Shape (the only claims made from this table):
 
-- **The median never sees the load** — p50 is ~2–3 ticks (83–125 ns) at every
+- **The median never sees the load** — p50 is 2 ticks (83 ns) at every
   rung, below the 208 ns resolution floor, so read it as "unresolvably small:
   the consumer keeps up and queueing never reaches the median", not as a
   precise value.
-- **p99 rises monotonically with offered load in every observed run**
-  (33.3 → 37.3 → 186.7 µs across 25/50/80% here) — load shows up in the tail
-  first, exactly as queueing theory predicts.
-- **The 80% rung sits near the queueing knee, and behaves like it.** Its tail
-  is dominated by how long backlog from an environment hiccup takes to drain:
-  across repeated runs its p99.9 ranged from ~0.3 ms (typical) to ~5.6 ms
-  (one run that caught a multi-ms vCPU stall, which also lifted that run's
-  p50 to ~0.6 ms). Reported as observed range, not averaged away.
-- **max is order-of-magnitude only** — a single UTM vCPU scheduling hiccup
-  sets it, at any rung.
+- **Median p99 rises with offered load** (23.0 → 25.9 → 34.0 µs across
+  25/50/80%) — load shows up in the tail before it reaches the median.
+- **VM scheduling still matters.** Repeating each rung and reporting the median
+  reduces the effect of one scheduling pause, but p99.9 and max remain
+  environment-specific diagnostics rather than portable latency claims.
 - Tail-to-median ratios are in the hundreds — large because the median is
   unresolvably small, not because the tail is unusually fat; both facts are
   stated rather than netted into a flattering ratio.
@@ -219,7 +227,7 @@ Shape (the only claims made from this table):
 
 _The sections below predate the virtual-counter harness; each uses Google Benchmark wall-clock or fuzz wall-clock as labeled in its own environment line._
 
-## T12 — Hot-path no-alloc inspection (2026-06-12)
+## Hot-path no-allocation inspection (2026-06-12)
 
 Inspected `add_order` / `cancel_order` and every helper they call:
 
@@ -232,10 +240,10 @@ Inspected `add_order` / `cancel_order` and every helper they call:
 
 Findings: **zero heap allocation, zero `std::string`, zero growable containers
 on the hot path.** Every `new` in the codebase runs at construction time.
-Crossing rejection (T11) runs *before* `pool_.acquire`, so even rejected ops
+Crossing rejection runs *before* `pool_.acquire`, so even rejected ops
 touch nothing.
 
-## T12 — 1M-op wall-clock + 100M extrapolation (2026-06-12)
+## 1M-operation wall-clock and 100M extrapolation (2026-06-12)
 
 - Workload: `BM_LobAddCancelChurn` in `src/bench.cpp` — deterministic
   xorshift32-driven steady-state churn (~50/50 add/cancel, live count
@@ -252,14 +260,13 @@ touch nothing.
 | 1M ops | ~14 ms |
 | **100M ops (extrapolated)** | **~1.4 s** |
 
-### Ladder decision (binding for T24/T29)
+### Fuzz-run size
 
 Pre-committed rule: ≤ 8 h → 100M; > 8 h → 50M; > 16 h → 25M.
 Extrapolated book time is ~1.4 s — even with fuzz-oracle overhead of 100×
 on top, a 100M-op run stays in minutes. **Decision: 100M iterations.**
-T24 and T29 consume this; they do not re-decide it.
 
-## T21 — TSAN build + 10M-op fuzz gate (2026-06-13)
+## TSAN build and 10M-operation fuzz gate (2026-06-13)
 
 The concurrency-correctness gate (M3). TSAN build, full test suite under TSAN,
 plus the 10M-op fuzz soak. Run-and-report only; no memory-ordering edits.
@@ -267,7 +274,7 @@ plus the 10M-op fuzz soak. Run-and-report only; no memory-ordering edits.
 | Field | Value |
 |---|---|
 | TSAN build | clean (no warnings from project TUs) |
-| `hft_test` under TSAN | **74/74 PASSED** (45 at the T21 snapshot; T26 added the technique/harness equivalence tests, run in both Release and TSAN, so the count is now 74. Includes `SpscRing.MtRoundTripFifo`, the 2-thread ordering oracle.) |
+| `hft_test` under TSAN | **74/74 PASSED** (45 at the snapshot; added the technique/harness equivalence tests, run in both Release and TSAN, so the count is now 74. Includes `SpscRing.MtRoundTripFifo`, the 2-thread ordering oracle.) |
 | 10M-op fuzz gate | **CLEAN**, exit 0 |
 | op mix | adds=4,875,407 cancels=4,873,740 dup_rejects=125,144 unknown_rejects=125,697 crossing_rejects=0 |
 | **measured wall-clock (10M, standalone)** | **7.56 s** |
@@ -275,15 +282,14 @@ plus the 10M-op fuzz soak. Run-and-report only; no memory-ordering edits.
 | environment | UTM Ubuntu 26.04 arm64 VM on Apple M4, g++ 15.2.0, `-fsanitize=thread` |
 
 Note: the 10M fuzz is single-threaded → no race coverage from it; it is a
-correctness soak on the instrumented build. The race proof is the 2-thread
+correctness soak on the instrumented build. The race-detection evidence comes from the 2-thread
 `SpscRing.MtRoundTripFifo` test in the same TSAN binary. No races, no invariant
-violations → no builder escalation needed.
+violations were reported in this run.
 
-## T24 — 100M-op deterministic fuzz run (2026-06-13)
+## 100M-operation deterministic fuzz run (2026-06-13)
 
-The pre-committed 100M-op run (binding ladder decision above), default
-adversarial mix, non-TSAN Release — the canonical clean soak; T29 verifies
-the clean exit from the log.
+The 100M-operation run used the default adversarial mix in a non-TSAN Release
+build.
 
 | Field | Value |
 |---|---|
@@ -297,5 +303,5 @@ the clean exit from the log.
 | log | `fuzz_100m.log` on the build VM (`~/hft-engine-mvp/`); `fuzz_100m.time` has the full `time -v` |
 
 Note: the realized overhead over book-only was ~12×, not the 100× hedge —
-the amortized full-sweep cadence (T19) keeps audit cost a small constant
+the amortized full-sweep cadence keeps audit cost a small constant
 fraction at scale.

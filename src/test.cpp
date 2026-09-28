@@ -1,10 +1,6 @@
-// hft-engine-mvp — GoogleTest suite for SPSCRingBuffer.
-//
-// Ported from the Day-1 hand-rolled CHECK-macro tests (spsc_unit_test.cpp) and
-// the 1P/1C multithreaded stress (spsc_test.cpp). The 10M MT case doubles as
-// the TSAN ordering gate: `./build-tsan/hft_test` must run clean.
 #include "fuzzer_harness.hpp"
 #include "bench_harness.hpp"
+#include "benchmark_validation.hpp"
 #include "bench_techniques.hpp"
 #include "cold_path_logger.hpp"
 #include "engine.hpp"
@@ -31,23 +27,19 @@
 #include <thread>
 #include <vector>
 
-// --- Single-thread edge behavior (ported from spsc_unit_test.cpp) -----------
 
-// (1) pop() on an empty ring returns false.
 TEST(SpscRing, PopEmptyReturnsFalse) {
     SPSCRingBuffer<int, 4> ring;
     int out = -1;
     EXPECT_FALSE(ring.pop(out));
 }
 
-// (2) push() on a full ring returns false (no silent overwrite).
 TEST(SpscRing, PushFullReturnsFalse) {
     SPSCRingBuffer<int, 4> ring;
     for (int i = 0; i < 4; ++i) EXPECT_TRUE(ring.push(i));  // fill to capacity
     EXPECT_FALSE(ring.push(99));                            // full -> reject
 }
 
-// (3) Capacity-1 corner case: full after one push, empty after one pop.
 TEST(SpscRing, CapacityOne) {
     SPSCRingBuffer<int, 1> ring;    // smallest power-of-2 capacity
     EXPECT_TRUE(ring.push(7));      // 1 slot now occupied -> full
@@ -58,7 +50,6 @@ TEST(SpscRing, CapacityOne) {
     EXPECT_FALSE(ring.pop(out));    // empty after a single pop
 }
 
-// (4) Wrap-around: push/pop across the N->0 index boundary many times.
 TEST(SpscRing, WrapAround) {
     SPSCRingBuffer<int, 4> ring;
     int next = 0, expected = 0, out = -1;
@@ -71,7 +62,6 @@ TEST(SpscRing, WrapAround) {
     }
 }
 
-// (5) FIFO order is preserved.
 TEST(SpscRing, FifoOrder) {
     SPSCRingBuffer<int, 8> ring;
     for (int i = 0; i < 8; ++i) EXPECT_TRUE(ring.push(i));
@@ -82,12 +72,6 @@ TEST(SpscRing, FifoOrder) {
     }
 }
 
-// --- Multithreaded 1P/1C stress (ported from spsc_test.cpp) -----------------
-//
-// Sends 0..M-1 producer -> consumer. The consumer knows exactly what it should
-// receive next, so ANY loss, duplication, or tearing breaks the strict sequence.
-// Under the TSAN build this is the ordering gate; functional asserts alone
-// cannot catch a missing acquire/release, but TSAN can.
 TEST(SpscRing, MtRoundTripFifo) {
     constexpr std::size_t N = 1024;            // ring capacity
     std::size_t M = 1'000'000;                 // default items (M >> N => heavy slot reuse)
@@ -114,17 +98,11 @@ TEST(SpscRing, MtRoundTripFifo) {
     EXPECT_TRUE(ok) << "FIFO sequence broken: loss, duplication, or tearing";
 }
 
-// --- OrderPool (T07) --------------------------------------------------------
-//
-// Tracer bullet: a fresh pool must hand out a real node. Proves the whole path
-// is alive -- slab allocated, free list built, acquire() pops the head.
 TEST(OrderPool, AcquireFromFreshPoolReturnsNonNull) {
     OrderPool pool;
     EXPECT_NE(pool.acquire(), nullptr);
 }
 
-// A released node is handed straight back out (LIFO reuse). Pins the core
-// round-trip semantic: release(n) makes n available again.
 TEST(OrderPool, ReleasedNodeIsHandedBackOut) {
     OrderPool pool;
     OrderNode* a = pool.acquire();
@@ -133,9 +111,6 @@ TEST(OrderPool, ReleasedNodeIsHandedBackOut) {
     EXPECT_EQ(a, b);
 }
 
-// Exhaustion + no-aliasing: exactly POOL_CAPACITY distinct nodes come out, then
-// the pool reports empty. Strongest guard in the suite -- a free-list refactor
-// that double-links a node or miscounts the slab would trip this.
 TEST(OrderPool, ExhaustsAtCapacityWithDistinctNodes) {
     OrderPool pool;
     std::set<OrderNode*> seen;
@@ -147,9 +122,6 @@ TEST(OrderPool, ExhaustsAtCapacityWithDistinctNodes) {
     EXPECT_EQ(pool.acquire(), nullptr);  // one past capacity -> exhausted
 }
 
-// No leak: draining, releasing everything, and draining again yields the full
-// capacity a second time. Proves release() truly returns nodes to circulation
-// (capacity is invariant under release order; only the count matters).
 TEST(OrderPool, ReleasingAllRestoresFullCapacity) {
     OrderPool pool;
     std::vector<OrderNode*> nodes;
@@ -167,10 +139,6 @@ TEST(OrderPool, ReleasingAllRestoresFullCapacity) {
     EXPECT_EQ(pool.acquire(), nullptr);          // exactly capacity restored
 }
 
-// Single contiguous slab -> pointer stability for the LOB lifetime (T10 stores
-// OrderHandle = OrderNode*). The min/max handed-out addresses span exactly
-// (N-1) node strides; combined with distinctness, that means zero gaps -> one
-// contiguous block, never relocated.
 TEST(OrderPool, NodesLiveInOneContiguousSlab) {
     OrderPool pool;
     std::vector<OrderNode*> nodes;
@@ -186,11 +154,6 @@ TEST(OrderPool, NodesLiveInOneContiguousSlab) {
     EXPECT_EQ(hi - lo, static_cast<std::uintptr_t>((POOL_CAPACITY - 1) * sizeof(OrderNode)));
 }
 
-// --- PriceLevel (T08) -------------------------------------------------------
-//
-// Tracer bullet: a fresh level is empty; pushing one node makes total_qty()
-// report that node's qty. Proves the path end-to-end -- header exists, the
-// intrusive link wires up, the cached counter accumulates.
 TEST(PriceLevel, FreshLevelIsEmptyAndPushOneAccumulatesQty) {
     OrderPool pool;
     PriceLevel level;
@@ -208,8 +171,6 @@ TEST(PriceLevel, FreshLevelIsEmptyAndPushOneAccumulatesQty) {
     EXPECT_EQ(level.total_qty(), 200);
 }
 
-// Pushing N orders accumulates the sum of their quantities in the cached
-// counter (no traversal on read -- the level maintains the note incrementally).
 TEST(PriceLevel, PushThreeAccumulatesSumOfQtys) {
     OrderPool pool;
     PriceLevel level;
@@ -223,9 +184,6 @@ TEST(PriceLevel, PushThreeAccumulatesSumOfQtys) {
     EXPECT_EQ(level.total_qty(), 350);
 }
 
-// Removing a MIDDLE node: counter drops by exactly its qty, and the surgery
-// reconnects the neighbors (A <-> C). The test owns the nodes, so checking
-// their prev/next is public-data inspection, not implementation peeking.
 TEST(PriceLevel, RemoveMiddleUpdatesQtyAndRelinksNeighbors) {
     OrderPool pool;
     PriceLevel level;
@@ -245,8 +203,6 @@ TEST(PriceLevel, RemoveMiddleUpdatesQtyAndRelinksNeighbors) {
     EXPECT_FALSE(level.empty());
 }
 
-// Removing the HEAD: no predecessor exists, so the level's head must repoint
-// to the survivor (the `else head_ = n->next` fork).
 TEST(PriceLevel, RemoveHeadRepointsFront) {
     OrderPool pool;
     PriceLevel level;
@@ -263,8 +219,6 @@ TEST(PriceLevel, RemoveHeadRepointsFront) {
     EXPECT_FALSE(level.empty());
 }
 
-// Removing the TAIL: no successor exists, so the level's tail must repoint
-// back to the survivor (the `else tail_ = n->prev` fork).
 TEST(PriceLevel, RemoveTailRepointsBack) {
     OrderPool pool;
     PriceLevel level;
@@ -280,8 +234,6 @@ TEST(PriceLevel, RemoveTailRepointsBack) {
     EXPECT_EQ(a->next, nullptr);        // a is the new back: nobody behind it
 }
 
-// Draining the level: removing every node (last one hits both `else` forks at
-// once) returns it to the fresh state, and it accepts new pushes afterwards.
 TEST(PriceLevel, RemovingAllNodesEmptiesLevelAndItStaysUsable) {
     OrderPool pool;
     PriceLevel level;
@@ -302,18 +254,10 @@ TEST(PriceLevel, RemovingAllNodesEmptiesLevelAndItStaysUsable) {
     EXPECT_EQ(level.total_qty(), 200);
 }
 
-// Cache-line criterion (T08): every level sits on its own 128 B line -- no
-// straddle (one line fill per level touch) and clean per-level benchmark
-// attribution. 128 = HOST M4 line per T00; never the guest's reported 64.
-// Compile-time facts, so static_assert, not EXPECT.
 static_assert(alignof(PriceLevel) == 128, "PriceLevel must start on a cache line");
 static_assert(sizeof(PriceLevel) % 128 == 0, "PriceLevel must fill whole cache lines");
 
-// --- OrderIndex (T09): id -> OrderNode* in O(1) ------------------------------
 
-// (18) Tracer: one insert round-trips through find and yields the same handle.
-// Capacity 16 (power of two) -- tests use a deliberately small table so later
-// cases can force collision clusters; production will use POOL_CAPACITY * 2.
 TEST(OrderIndex, InsertOneAndFindReturnsSameHandle) {
     OrderIndex<16> idx;
     OrderNode node{};  // the index stores the pointer; node contents don't matter
@@ -323,7 +267,6 @@ TEST(OrderIndex, InsertOneAndFindReturnsSameHandle) {
     EXPECT_EQ(*found, &node);
 }
 
-// (19) Pin: probing an id that was never inserted ends at an Empty slot.
 TEST(OrderIndex, FindMissingIdReturnsNullopt) {
     OrderIndex<16> idx;
     OrderNode node{};
@@ -331,7 +274,6 @@ TEST(OrderIndex, FindMissingIdReturnsNullopt) {
     EXPECT_FALSE(idx.find(43).has_value());  // miss with the table non-empty
 }
 
-// (20) Pin: duplicate insert is rejected and the original entry is untouched.
 TEST(OrderIndex, DuplicateInsertReturnsFalseAndKeepsOriginal) {
     OrderIndex<16> idx;
     OrderNode a{};
@@ -343,7 +285,6 @@ TEST(OrderIndex, DuplicateInsertReturnsFalseAndKeepsOriginal) {
     EXPECT_EQ(*found, &a);  // still the FIRST handle, not &b
 }
 
-// (21) erase: missing id -> false; present id -> true and find stops seeing it.
 TEST(OrderIndex, EraseRemovesEntryAndRejectsMissingId) {
     OrderIndex<16> idx;
     OrderNode node{};
@@ -354,10 +295,7 @@ TEST(OrderIndex, EraseRemovesEntryAndRejectsMissingId) {
     EXPECT_FALSE(idx.erase(42));  // second erase: already gone
 }
 
-// --- OrderIndex backward-shift: the tests T09 exists for ---------------------
 
-// Test-side copy of the committed hash (spec: splitmix64, never std::hash).
-// Mining colliding ids requires computing homes outside the class.
 namespace {
 constexpr std::uint64_t test_splitmix64(std::uint64_t x) {
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -365,7 +303,6 @@ constexpr std::uint64_t test_splitmix64(std::uint64_t x) {
     return x ^ (x >> 31);
 }
 
-// First `count` ids whose home slot (in a `Cap`-slot table) equals `slot`.
 template <std::size_t Cap>
 std::vector<OrderId> ids_with_home(std::size_t slot, std::size_t count) {
     std::vector<OrderId> ids;
@@ -376,9 +313,6 @@ std::vector<OrderId> ids_with_home(std::size_t slot, std::size_t count) {
 }
 }  // namespace
 
-// (22) Erase one member of a collision cluster -- head, middle, tail in turn --
-// and every survivor must still resolve. This is the find(C)-after-erase(B)
-// failure from the whiteboard: a naive "mark Empty" erase fails this test.
 TEST(OrderIndex, EraseInsideCollisionClusterKeepsSurvivorsFindable) {
     const auto ids = ids_with_home<16>(/*slot=*/5, /*count=*/4);
     OrderNode nodes[4];
@@ -399,9 +333,6 @@ TEST(OrderIndex, EraseInsideCollisionClusterKeepsSurvivorsFindable) {
     }
 }
 
-// (23) Same cluster discipline across the MASK -> 0 wrap: home at slot 14 in a
-// 16-slot table, four members -> the run occupies 14, 15, 0, 1. Erasing the
-// pre-wrap head forces can_fill's wrapped branch (hole > k).
 TEST(OrderIndex, EraseClusterAcrossWrapBoundary) {
     const auto ids = ids_with_home<16>(/*slot=*/14, /*count=*/4);
     OrderNode nodes[4];
@@ -421,9 +352,6 @@ TEST(OrderIndex, EraseClusterAcrossWrapBoundary) {
     }
 }
 
-// (24) Defensive bound: a deliberately overfilled table (load 1.0 -- unreachable
-// in production where capacity = 2 * POOL_CAPACITY) refuses further inserts
-// instead of looping. Exercises the step-cap seatbelt in insert.
 TEST(OrderIndex, InsertPastCapacityReturnsFalse) {
     OrderIndex<16> idx;
     OrderNode node{};
@@ -435,13 +363,6 @@ TEST(OrderIndex, InsertPastCapacityReturnsFalse) {
     EXPECT_TRUE(idx.find(8).has_value());  // full-table find also terminates
 }
 
-// (25) Sustained churn, 10x capacity: the tombstone-design killer. A two-state
-// table with backward-shift must keep terminating and resolving forever; a
-// tombstone table would lose its last Empty here and degrade/hang. Window of
-// 32 live ids (load 0.5) sliding through 640 insert+erase pairs on a 64-slot
-// table; every live id must resolve, every dead id must miss, and no probe
-// may exceed 32 (this small table's own bound; the fuzzer's invariant vii
-// tripwire is 64 at production scale -- recalibrated in T19).
 TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
     constexpr std::size_t kCap    = 64;
     constexpr std::size_t kLive   = 32;   // load factor 0.5, as in production
@@ -453,7 +374,6 @@ TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
     for (OrderId id = 1; id <= kLive; ++id) {
         ASSERT_TRUE(idx.insert(id, &node));
     }
-    // Slide the live window: erase the oldest id, insert the next fresh one.
     for (OrderId fresh = kLive + 1; fresh <= kLive + kChurns; ++fresh) {
         const OrderId oldest = fresh - kLive;
         ASSERT_TRUE(idx.erase(oldest)) << "erase " << oldest;
@@ -466,21 +386,16 @@ TEST(OrderIndex, SustainedChurnTerminatesResolvesAndBoundsProbes) {
             max_probe = std::max(max_probe, idx.probe_length(live));
         }
     }
-    EXPECT_LE(max_probe, 32u) << "probe clustering exceeded spec bound";
+    EXPECT_LE(max_probe, 32u) << "probe clustering exceeded expected bound";
 }
 
-// --- LimitOrderBook (T10): add/cancel + cached best bid/ask ------------------
 
-// (26) Tracer: one bid threads pool -> index -> level and the best-bid cache
-// reflects its price index. The thinnest end-to-end slice through the book.
 TEST(LimitOrderBook, AddOneBidUpdatesBestBidCache) {
     LimitOrderBook book;
     EXPECT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
     EXPECT_EQ(book.best_bid_cached(), 700);
 }
 
-// (27) Cancel round-trip: the only resting order is cancelled -> the side is
-// empty again and the cache reads its sentinel (walk-down found nothing).
 TEST(LimitOrderBook, CancelOnlyOrderEmptiesBookAndResetsCache) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
@@ -488,8 +403,6 @@ TEST(LimitOrderBook, CancelOnlyOrderEmptiesBookAndResetsCache) {
     EXPECT_EQ(book.best_bid_cached(), LimitOrderBook::NO_BID);
 }
 
-// (28) Cancel-of-best with a survivor: the repair walk steps inward from the
-// stale cached index and stops at the next non-empty level, not the sentinel.
 TEST(LimitOrderBook, CancelBestBidWalksDownToSurvivor) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 650, 5, 1));
@@ -499,9 +412,6 @@ TEST(LimitOrderBook, CancelBestBidWalksDownToSurvivor) {
     EXPECT_EQ(book.best_bid_cached(), 650);  // walked 699..651 empty, found 650
 }
 
-// (29) Oracle invariant (ADR-0001 dense mirror): the incrementally-maintained
-// cache and the brute-force scan over the dense mirror must agree on every
-// state -- including after cancels and on a drained side (sentinel == scan).
 TEST(LimitOrderBook, CachedBestMatchesScanOracle) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 1));
@@ -518,12 +428,6 @@ TEST(LimitOrderBook, CachedBestMatchesScanOracle) {
     EXPECT_EQ(book.best_bid_cached(), LimitOrderBook::NO_BID);
 }
 
-// (30) REQUIRED pointer-recycling guard: add(A) -> cancel(A) -> add(B). The
-// pool free list is LIFO (pinned in T07 ReleasedNodeIsHandedBackOut), so B
-// reuses A's node ADDRESS. If cancel ever forgot OrderIndex.erase, A's id
-// would still map to that recycled address and cancel(A) would tear down B's
-// live order through a stale handle. Backward-shift tests alone cannot catch
-// this -- only the full pool+index round-trip does.
 TEST(LimitOrderBook, RecycledNodeDoesNotResurrectCancelledId) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 111));  // A
@@ -535,9 +439,6 @@ TEST(LimitOrderBook, RecycledNodeDoesNotResurrectCancelledId) {
     EXPECT_EQ(book.best_ask_cached(), LimitOrderBook::NO_ASK);
 }
 
-// (31) Explicit rejects, no silent loss: a duplicate id bounces (original
-// untouched, nothing leaks -- the freed node is immediately reusable), and a
-// drained pool bounces the next add instead of corrupting anything.
 TEST(LimitOrderBook, DuplicateIdAndExhaustedPoolAreRejected) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 700, 10, 42));
@@ -545,7 +446,6 @@ TEST(LimitOrderBook, DuplicateIdAndExhaustedPoolAreRejected) {
     EXPECT_EQ(book.best_bid_cached(), 700);   // original intact
     EXPECT_EQ(book.best_ask_cached(), LimitOrderBook::NO_ASK);  // no ghost ask
 
-    // Fill the rest of the pool (id 42 already holds one node), then overflow.
     for (OrderId id = 1; id < POOL_CAPACITY; ++id) {
         ASSERT_TRUE(book.add_order(Side::Bid, 100, 1, 1000000 + id));
     }
@@ -554,22 +454,13 @@ TEST(LimitOrderBook, DuplicateIdAndExhaustedPoolAreRejected) {
     EXPECT_TRUE(book.add_order(Side::Bid, 100, 1, 999));   // freed node reused
 }
 
-// (32) Debug builds only: both out-of-range edges of price_idx trip the
-// assert. Compiled out under NDEBUG (Release); the TSAN/debug gate runs it.
-#ifndef NDEBUG
-TEST(LimitOrderBookDeathTest, OutOfRangePriceIdxAssertsInDebug) {
+TEST(LimitOrderBook, OutOfRangePriceIdxIsRejectedInEveryBuild) {
     LimitOrderBook book;
-    EXPECT_DEATH(book.add_order(Side::Bid, -1, 1, 1), "price_idx");
-    EXPECT_DEATH(book.add_order(Side::Ask, LimitOrderBook::MAX_LEVELS, 1, 2),
-                 "price_idx");
+    EXPECT_FALSE(book.add_order(Side::Bid, -1, 1, 1));
+    EXPECT_FALSE(book.add_order(Side::Ask, LimitOrderBook::MAX_LEVELS, 1, 2));
 }
-#endif
 
-// --- LimitOrderBook (T11): crossing rejection --------------------------------
 
-// (33) A bid at or above the best ask would match -- and matching is out of
-// scope -- so add_order rejects it and counts it. Both the at-the-touch
-// boundary (==) and strictly-above cross.
 TEST(LimitOrderBook, BidAtOrAboveBestAskIsRejected) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Ask, 500, 10, 1));
@@ -578,8 +469,6 @@ TEST(LimitOrderBook, BidAtOrAboveBestAskIsRejected) {
     EXPECT_EQ(book.rejected_crossings(), 2u);
 }
 
-// (34) The mirror image: an ask at or below the best bid crosses. Pins the
-// ask branch of the check (>= vs <= are easy to flip silently).
 TEST(LimitOrderBook, AskAtOrBelowBestBidIsRejected) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Bid, 500, 10, 1));
@@ -588,27 +477,17 @@ TEST(LimitOrderBook, AskAtOrBelowBestBidIsRejected) {
     EXPECT_EQ(book.rejected_crossings(), 2u);
 }
 
-// (35) The check must not over-fire. Adds against an EMPTY other side succeed
-// (the sentinel loses every comparison: nothing crosses NO_ASK=1024 from
-// below or NO_BID=-1 from above), and a spread-respecting add succeeds. The
-// counter stays at zero throughout -- legitimate flow is never counted.
 TEST(LimitOrderBook, NonCrossingAndEmptySideAddsAreNotCounted) {
     LimitOrderBook book;
     EXPECT_TRUE(book.add_order(Side::Bid, 1023, 5, 1));  // vs empty ask side
     EXPECT_TRUE(book.cancel_order(1));
     EXPECT_TRUE(book.add_order(Side::Ask, 0, 5, 2));     // vs empty bid side
     EXPECT_TRUE(book.cancel_order(2));  // clear it: an ask resting at 0 would
-                                        // (correctly) cross every later bid
     EXPECT_TRUE(book.add_order(Side::Ask, 500, 10, 3));
     EXPECT_TRUE(book.add_order(Side::Bid, 499, 10, 4));  // tightest legal spread
     EXPECT_EQ(book.rejected_crossings(), 0u);
 }
 
-// (36) A reject leaves NO fingerprint: caches and mirrors untouched (oracle
-// agrees), the rejected id never entered the index, and -- because the check
-// runs BEFORE pool_.acquire() -- not a single node leaks even under
-// POOL_CAPACITY rejects: the pool afterwards still holds every node we
-// didn't legitimately use.
 TEST(LimitOrderBook, RejectLeavesBookUntouched) {
     LimitOrderBook book;
     ASSERT_TRUE(book.add_order(Side::Ask, 500, 10, 1));
@@ -621,9 +500,6 @@ TEST(LimitOrderBook, RejectLeavesBookUntouched) {
     EXPECT_EQ(book.best_ask_cached(), book.best_ask_scan());
     EXPECT_FALSE(book.cancel_order(3));                  // never entered index
 
-    // Hammer the check POOL_CAPACITY times, then prove every node is still
-    // available: ids 1 and 2 hold two nodes, so exactly POOL_CAPACITY - 2
-    // legitimate adds must all succeed before the pool runs dry.
     for (OrderId id = 0; id < POOL_CAPACITY; ++id) {
         ASSERT_FALSE(book.add_order(Side::Bid, 500, 5, 10000000 + id));
     }
@@ -634,17 +510,72 @@ TEST(LimitOrderBook, RejectLeavesBookUntouched) {
     EXPECT_EQ(book.rejected_crossings(), 1u + POOL_CAPACITY);  // dry != crossing
 }
 
-// --- FuzzerHarness (T18): uniform-random baseline ---------------------------
+TEST(LimitOrderBook, RejectCauseIsAttributableNotJustBoolean) {
+    LimitOrderBook book;
+    ASSERT_TRUE(book.add_order(Side::Ask, 500, 10, 1));
 
-// (37) Tracer bullet: 1M uniform-random ops run clean under every invariant,
-// and the op mix proves each path was actually exercised -- successful adds
-// and cancels, deliberate duplicate-add rejects, deliberate unknown-cancel
-// rejects. The book's crossing counter must stay 0: the fuzzer never crosses
-// by construction, so a single crossing reject means the price-range logic
-// is wrong (the freebie invariant -- the crossing branch is owned by unit
-// tests (33)-(36), not the fuzzer). Weights pinned to all-random explicitly:
-// since T19 the default construction is the adversarial mix, and this test's
-// job is the UNIFORM baseline.
+    EXPECT_FALSE(book.add_order(Side::Bid, 500, 5, 2));   // crossing
+    EXPECT_FALSE(book.add_order(Side::Ask, 501, 5, 1));   // duplicate id
+    EXPECT_EQ(book.rejected_crossings(), 1u);
+    EXPECT_EQ(book.dup_id_rejects(), 1u);
+    EXPECT_EQ(book.pool_exhausted_rejects(), 0u);         // pool untouched
+
+    // Fill the pool, then one more: only that add is a capacity failure.
+    for (OrderId id = 0; id + 1 < POOL_CAPACITY; ++id) {
+        ASSERT_TRUE(book.add_order(Side::Ask, 600, 1, 1000 + id));
+    }
+    EXPECT_FALSE(book.add_order(Side::Ask, 600, 1, 999999));
+    EXPECT_EQ(book.pool_exhausted_rejects(), 1u);
+    EXPECT_EQ(book.dup_id_rejects(), 1u);                 // unchanged
+    EXPECT_EQ(book.rejected_crossings(), 1u);             // unchanged
+}
+
+TEST(OrderPool, PeakAcquiredIsAHighWaterMarkNotLiveCount) {
+    OrderPool pool;
+    EXPECT_EQ(pool.peak_acquired_count(), 0u);
+
+    std::vector<OrderNode*> held;
+    for (int i = 0; i < 100; ++i) held.push_back(pool.acquire());
+    EXPECT_EQ(pool.acquired_count(), 100u);
+    EXPECT_EQ(pool.peak_acquired_count(), 100u);
+
+    for (OrderNode* n : held) pool.release(n);
+    EXPECT_EQ(pool.acquired_count(), 0u);
+    EXPECT_EQ(pool.peak_acquired_count(), 100u);  // peak survives the drain
+}
+
+TEST(LimitOrderBook, FullPoolDuplicateDoesNotCountAsExhaustion) {
+    auto book = std::make_unique<LimitOrderBook>();
+    for (OrderId id = 0; id < POOL_CAPACITY; ++id) {
+        ASSERT_TRUE(book->add_order(Side::Bid, 100, 1, id));
+    }
+    EXPECT_FALSE(book->add_order(Side::Bid, 100, 1, 0));
+    EXPECT_EQ(book->dup_id_rejects(), 1u);
+    EXPECT_EQ(book->pool_exhausted_rejects(), 0u);
+    EXPECT_EQ(book->index_active_count(), POOL_CAPACITY);
+    EXPECT_TRUE(book->cancel_order(0));
+    EXPECT_TRUE(book->add_order(Side::Bid, 100, 1, POOL_CAPACITY));
+}
+
+TEST(LimitOrderBook, InvalidAddLeavesBookUnchanged) {
+    LimitOrderBook book;
+    for (const int price : {-1, LimitOrderBook::MAX_LEVELS}) {
+        EXPECT_EQ(book.add_order_result(Side::Bid, price, 1, 1),
+                  BookUpdateResult::InvalidInput);
+    }
+    for (const int qty : {-1, 0, LimitOrderBook::QTY_MAX + 1}) {
+        EXPECT_EQ(book.add_order_result(Side::Bid, 100, qty, 1),
+                  BookUpdateResult::InvalidInput);
+    }
+    EXPECT_EQ(book.add_order_result(static_cast<Side>(2), 100, 1, 1),
+              BookUpdateResult::InvalidInput);
+    EXPECT_EQ(book.index_active_count(), 0u);
+    EXPECT_EQ(book.pool().acquired_count(), 0u);
+    EXPECT_EQ(book.best_bid_cached(), LimitOrderBook::NO_BID);
+    EXPECT_EQ(book.best_ask_cached(), LimitOrderBook::NO_ASK);
+}
+
+
 TEST(FuzzerHarness, UniformBaselineRunsCleanFor1MOps) {
     FuzzerHarness fuzz(42, PhaseWeights{0, 0, 0, 100});
     const FuzzResult r = fuzz.run(1'000'000);
@@ -659,13 +590,7 @@ TEST(FuzzerHarness, UniformBaselineRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);  // never crosses by construction
 }
 
-// --- FuzzerHarness (T19): 4-phase adversarial schedule ----------------------
 
-// (38) Scheduler plumbing: phase weights are configurable at construction.
-// All-random weights must reproduce the T18 uniform behavior (clean run, full
-// op mix), and the same seed + same weights must give a bit-identical run --
-// the block die rolls draw from the single rng stream, so determinism (T20
-// replay contract) has to survive the scheduler.
 TEST(FuzzerHarness, PhaseWeightsAllRandomRunsCleanAndDeterministic) {
     FuzzerHarness a(42, PhaseWeights{0, 0, 0, 100});
     const FuzzResult ra = a.run(1'000'000);
@@ -688,12 +613,6 @@ TEST(FuzzerHarness, PhaseWeightsAllRandomRunsCleanAndDeterministic) {
     EXPECT_EQ(ra.unknown_rejects, rb.unknown_rejects);
 }
 
-// (39) Boundary phase isolated: 1M ops of build-to-W-then-bounce, cancelling
-// only ids added within the last ~W ops (the tail window of the ledger).
-// Targets young state: backward-shift erase in a fresh hash cluster, unlink
-// of a just-linked node, LIFO pool recycling. The phase is PURE -- deliberate
-// bad input belongs to the random phase only -- so both reject counters must
-// be exactly zero, and adds/cancels must both have run.
 TEST(FuzzerHarness, BoundaryPhaseIsolatedRunsCleanFor1MOps) {
     FuzzerHarness fuzz(42, PhaseWeights{100, 0, 0, 0});
     const FuzzResult r = fuzz.run(1'000'000);
@@ -708,12 +627,6 @@ TEST(FuzzerHarness, BoundaryPhaseIsolatedRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);
 }
 
-// (40) Pool-exhaustion phase isolated: climb to EXHAUST_TARGET (95% of
-// POOL_CAPACITY), then the threshold itself oscillates add/cancel -- the
-// free-list head is hammered while nearly dry, and the index runs at its
-// highest load factor (longest probes, longest backward-shift clusters).
-// cancels_ok is the regime proof: this phase only ever cancels at/above
-// TARGET, so a large cancel count means the run climbed there AND stayed.
 TEST(FuzzerHarness, ExhaustPhaseIsolatedRunsCleanFor1MOps) {
     FuzzerHarness fuzz(42, PhaseWeights{0, 100, 0, 0});
     const FuzzResult r = fuzz.run(1'000'000);
@@ -728,11 +641,6 @@ TEST(FuzzerHarness, ExhaustPhaseIsolatedRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);
 }
 
-// (41) Best-churn phase isolated: build a 64-id base book, then add/cancel
-// pairs at best_bid+1 / best_ask-1 -- every pair sets a new best and then
-// kills it, forcing the cache scan-down path; when the spread is too tight
-// (best_bid+1 == best_ask) the op must SKIP, so the crossing counter staying
-// 0 proves the guard. Pure phase: reject counters must be 0.
 TEST(FuzzerHarness, ChurnPhaseIsolatedRunsCleanFor1MOps) {
     FuzzerHarness fuzz(42, PhaseWeights{0, 0, 100, 0});
     const FuzzResult r = fuzz.run(1'000'000);
@@ -747,12 +655,8 @@ TEST(FuzzerHarness, ChurnPhaseIsolatedRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);  // tight-spread ops skip, never cross
 }
 
-// (42) The full adversarial schedule (default 20/15/15/50 mix): all four
-// phases interleaved block-by-block for 1M ops, every invariant on. The
-// bad-input rejects prove the random phase ran; dup/unknown stay confined
-// to it by design.
 TEST(FuzzerHarness, DefaultAdversarialMixRunsCleanFor1MOps) {
-    FuzzerHarness fuzz(42);  // default-constructed = the spec mix
+    FuzzerHarness fuzz(42);
     const FuzzResult r = fuzz.run(1'000'000);
     EXPECT_TRUE(r.clean) << "invariant '" << r.failed_invariant
                          << "' failed at iteration " << r.fail_iteration
@@ -765,30 +669,16 @@ TEST(FuzzerHarness, DefaultAdversarialMixRunsCleanFor1MOps) {
     EXPECT_EQ(r.crossing_rejects, 0u);  // no phase ever crosses
 }
 
-// --- FuzzerHarness (T20): deterministic replay -------------------------------
 
-// (43) Lockstep replay: two harnesses built from the same seed + weights
-// advance one op per index, interleaved in a single thread; every op must
-// compare equal field-by-field, and the final book fingerprints (bests, index
-// size, pool occupancy, every live id + side/px/qty) must be bit-identical.
-// Op-compare proves the INPUTS are deterministic; the fingerprint proves the
-// book is a pure function of them (would catch uninitialized reads or
-// address-dependent logic that op equality is blind to). Default adversarial
-// mix so all four phases are under the comparison.
 TEST(FuzzerHarness, ReplayLockstepSameSeedMatchesAtEveryIndex) {
     const ReplayReport rep = FuzzerHarness::replay(42, 1'000'000);
     EXPECT_TRUE(rep.ops_matched)
         << "first divergence at iteration " << rep.first_divergence;
     EXPECT_TRUE(rep.fingerprints_equal);
+    EXPECT_TRUE(rep.invariants_held);
     EXPECT_EQ(rep.iterations, 1'000'000u);
 }
 
-// (44) The comparator must be able to FIRE: two different seeds drive two
-// genuinely different runs, so the lockstep op-compare must report a
-// divergence and stop early. We assert only the GUARANTEED property -- it
-// diverged somewhere within N ops and stopped before N -- not first_divergence
-// == 0: two seeds could coincidentally agree on the iter-0 op. Same spirit as
-// T18's deliberate bad input -- a detector that can only ever pass is untested.
 TEST(FuzzerHarness, ReplayDifferentSeedsDivergeAndAreReported) {
     const ReplayReport rep = FuzzerHarness::lockstep(42, 999, 1'000'000);
     EXPECT_FALSE(rep.ops_matched);
@@ -796,17 +686,12 @@ TEST(FuzzerHarness, ReplayDifferentSeedsDivergeAndAreReported) {
     EXPECT_EQ(rep.first_divergence, rep.iterations);  // index == where it stopped
 }
 
-// (45) The shrinker's entry point: replay(seed, N) must stop EXACTLY at N
-// (the shrinker re-runs prefixes -- an off-by-one truncation would corrupt
-// every shrink step), and the book it produces must be bit-identical to an
-// independent run(N). That cross-check proves the lockstep replay path and
-// the canonical single-loop run() path converge on the same state, not just
-// that replay agrees with itself.
 TEST(FuzzerHarness, ReplayTruncatesAtNAndMatchesAFreshRun) {
     constexpr std::uint64_t N = 500'000;
     const ReplayReport rep = FuzzerHarness::replay(7, N);
     EXPECT_TRUE(rep.ops_matched);
     EXPECT_TRUE(rep.fingerprints_equal);
+    EXPECT_TRUE(rep.invariants_held);
     EXPECT_EQ(rep.iterations, N);  // stopped exactly at the target iteration
 
     FuzzerHarness fresh(7);
@@ -814,16 +699,6 @@ TEST(FuzzerHarness, ReplayTruncatesAtNAndMatchesAFreshRun) {
     EXPECT_TRUE(rep.final_state == fresh.fingerprint());
 }
 
-// --- T23 fuzzer meta-test: prove the fuzzer (and shrinker) actually fire ----
-//
-// A deliberately-broken, TEST-ONLY book; production LimitOrderBook is untouched.
-// BuggyLOB name-hides cancel_order with a SILENTLY-LOST cancel: it finds the
-// order, acknowledges success, and never removes it. Unknown ids are still
-// rejected correctly, so the ONLY defect is lost KNOWN cancels -- exactly the
-// "no silent order loss" hazard the book's invariants exist to catch, and the
-// cleanest deterministic trigger for them. Because add_order/cancel_order are
-// non-virtual, the templated FuzzerHarnessT<BuggyLOB> binds this override at
-// compile time; a base pointer would have dispatched to the correct version.
 struct BuggyLOB : LimitOrderBook {
     bool cancel_order(OrderId id) {
         if (!debug_find(id).has_value()) return false;  // unknown id: correct
@@ -832,8 +707,6 @@ struct BuggyLOB : LimitOrderBook {
 };
 
 namespace {
-// Field-wise op equality for the determinism assertion (the harness's own
-// ops_equal is private). Mirrors its null-safe kind compare.
 template <class Op>
 bool same_op(const Op& a, const Op& b) {
     const bool a_null = (a.kind == nullptr);
@@ -845,10 +718,6 @@ bool same_op(const Op& a, const Op& b) {
 }
 }  // namespace
 
-// (46) The fuzzer must DETECT the injected bug fast -- if it cannot, invariant
-// coverage is too weak (escalate, per the ticket; do not raise the cap). The
-// first known cancel diverges the ledger from the book, tripping a counter
-// invariant well inside the 10K budget.
 TEST(FuzzerMetaTest, FuzzerCatchesSilentlyLostCancelFast) {
     FuzzerHarnessT<BuggyLOB> fuzz(42);
     const FuzzResult         r = fuzz.run(10'000);
@@ -857,9 +726,14 @@ TEST(FuzzerMetaTest, FuzzerCatchesSilentlyLostCancelFast) {
     ASSERT_NE(r.failed_invariant, nullptr);
 }
 
-// (47) The shrinker must minimize that failure to <= 16 ops, deterministically,
-// and the minimal trace must still reproduce. Proves neither fuzzer nor
-// shrinker is silently passing: a real reproducer comes out the far end.
+TEST(FuzzerMetaTest, ReplayStopsWhenIdenticalRunsViolateAnInvariant) {
+    const auto rep = FuzzerHarnessT<BuggyLOB>::replay(42, 1000);
+    EXPECT_LT(rep.iterations, 1000u);
+    EXPECT_FALSE(rep.invariants_held);
+    EXPECT_NE(rep.failed_invariant, nullptr);
+    EXPECT_EQ(rep.iterations, rep.fail_iteration + 1);
+}
+
 TEST(FuzzerMetaTest, ShrinkerMinimizesLostCancelToTinyTrace) {
     FuzzerHarnessT<BuggyLOB> fuzz(42);
     const FuzzResult         r = fuzz.run(10'000);
@@ -871,7 +745,6 @@ TEST(FuzzerMetaTest, ShrinkerMinimizesLostCancelToTinyTrace) {
     EXPECT_NE(FuzzerHarnessT<BuggyLOB>::replay_trace(minimal), nullptr)
         << "minimal trace no longer reproduces the failure";
 
-    // Determinism: same seed + failing iteration -> identical minimal sequence.
     const auto again = FuzzerHarnessT<BuggyLOB>::shrink(42, r.fail_iteration);
     ASSERT_EQ(minimal.size(), again.size());
     for (std::size_t i = 0; i < minimal.size(); ++i) {
@@ -879,19 +752,11 @@ TEST(FuzzerMetaTest, ShrinkerMinimizesLostCancelToTinyTrace) {
     }
 }
 
-// (48) The shrink oracle must not FALSE-alarm: replayed against the CORRECT
-// book the recorded trace stays clean, so shrink finds nothing to reproduce
-// and returns the trace unreduced instead of inventing a minimal "failure".
 TEST(FuzzerMetaTest, ShrinkerDoesNotFalseAlarmOnCorrectBook) {
     const auto trace = FuzzerHarness::shrink(42, 500);
     EXPECT_GT(trace.size(), 16u);  // returned intact (501 ops), not shrunk
 }
 
-// (49) T13 tracer bullet: a fixed seed produces a byte-identical event stream
-// across two independent simulators. This is the determinism property the
-// fuzzer/replay and benchmarks all rest on. Drains one event at a time via the
-// public next() seam so generation is observable without running the blocking
-// run() loop.
 TEST(MarketDataSim, FixedSeedIsDeterministic) {
     auto drain = [](std::uint64_t seed, int n) {
         MarketDataSimulator sim(seed);
@@ -906,11 +771,6 @@ TEST(MarketDataSim, FixedSeedIsDeterministic) {
     EXPECT_EQ(0, std::memcmp(a.data(), b.data(), a.size() * sizeof(MarketEvent)));
 }
 
-// (50) T13: seq and order_id are DISTINCT monotonic counters. seq advances on
-// every event (Add and Cancel); order_id advances only when an Add mints a new
-// order, so the k-th Add carries id k. Because cancels bump seq but not the id
-// space, fewer ids than events exist over a mixed run — proving they're not the
-// same counter wearing two names.
 TEST(MarketDataSim, SeqAndOrderIdAreIndependentMonotonicCounters) {
     MarketDataSimulator sim(7);
     constexpr int N = 20000;
@@ -931,9 +791,6 @@ TEST(MarketDataSim, SeqAndOrderIdAreIndependentMonotonicCounters) {
     EXPECT_LT(next_add_id, static_cast<OrderId>(N));  // cancels advanced seq, not ids
 }
 
-// (51) T14 tracer bullet: N strictly in-order events
-// (seq = 0,1,2,...) all classify as Process; neither integrity counter moves.
-// This is the clean-path baseline the gap/dup detection is measured against.
 TEST(SequenceTracker, CleanInOrderStreamAllProcess) {
     SequenceTracker tracker;
     constexpr std::uint64_t N = 10000;
@@ -946,14 +803,10 @@ TEST(SequenceTracker, CleanInOrderStreamAllProcess) {
     EXPECT_EQ(tracker.expected_seq(), N);  // advanced once per processed event
 }
 
-// (52) T14 criterion 2: a duplicate (seq < expected) classifies as DropDuplicate,
-// bumps dup_count_, and — driven through the owner-thread apply contract — leaves
-// the LimitOrderBook untouched. Pins "drop means the book never sees the event."
 TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
     LimitOrderBook  book;
     SequenceTracker tracker;
 
-    // Owner-thread contract: apply to the book only when the tracker permits.
     auto feed = [&](const MarketEvent& e) {
         switch (tracker.classify(e.seq)) {
             case SequenceTracker::Action::Process:
@@ -969,13 +822,11 @@ TEST(SequenceTracker, DuplicateIsDroppedAndLeavesBookUnchanged) {
         }
     };
 
-    // seq 0: a real Add at price 100, qty 5 on the bid.
     feed(MarketEvent{.seq = 0, .order_id = 0, .send_tick = 0, .qty = 5,
                      .price_idx = 100, .op = MarketOp::Add, .side = Side::Bid});
     ASSERT_EQ(book.best_bid_cached(), 100);
     ASSERT_EQ(book.mirror_qty(Side::Bid, 100), 5);
 
-    // seq 0 again: a stale duplicate that, if applied, would add qty at 200.
     feed(MarketEvent{.seq = 0, .order_id = 1, .send_tick = 0, .qty = 7,
                      .price_idx = 200, .op = MarketOp::Add, .side = Side::Bid});
 
@@ -994,10 +845,6 @@ TEST(SequenceTracker, GapFlagsAndCountsButDoesNotAdvance) {
 }
 
 
-// (56) T15 tracer bullet: messages pushed via log_hot drain from the log ring
-// in FIFO order. log_hot is the hot-path SPSC push; the cold drain is modeled
-// here synchronously (the logger thread lands in T16). Confirms the message
-// type + ring alias round-trip before any backpressure / threading concerns.
 TEST(ColdPathLogger, PushedMessagesDrainInFifoOrder) {
     LogRing ring;
     for (std::uint16_t i = 0; i < 8; ++i) {
@@ -1013,32 +860,21 @@ TEST(ColdPathLogger, PushedMessagesDrainInFifoOrder) {
     }
 }
 
-// (57) T15 backpressure criterion: when the log ring is full, log_hot returns
-// false (drop) instead of blocking, and the caller owns the drop counter as
-// plain producer-local state (Option A — no atomic, log_hot stays stateless).
-// Once the cold side drains a slot, the hot path catches up. This is a guard
-// test over existing ring semantics (push already reports full), not new code.
 TEST(ColdPathLogger, FullRingDropsAndCountsThenCatchesUp) {
     LogRing ring;
-    // Fill every slot: each push must land.
     for (std::uint64_t i = 0; i < LOG_RING_M; ++i) {
         ASSERT_TRUE(log_hot(ring, LogMessage{1, 0, i, 0, 0}));
     }
-    // Ring is full: further pushes drop. The caller counts them (non-atomic).
     std::uint64_t drops = 0;
     for (int i = 0; i < 100; ++i) {
         if (!log_hot(ring, LogMessage{1, 0, 0, 0, 0})) ++drops;
     }
     EXPECT_EQ(drops, 100u);
-    // Cold side drains one slot -> the hot path can enqueue again (catch up).
     LogMessage out;
     ASSERT_TRUE(ring.pop(out));
     EXPECT_TRUE(log_hot(ring, LogMessage{2, 0, 42, 0, 0}));
 }
 
-// (58) T15 cold-render criterion: the cold side reconstructs human-readable text
-// from the tag + numeric payloads ONLY (no string ever crossed the ring). A gap
-// message decodes its tag name and both sequence numbers.
 TEST(ColdPathLogger, RendersGapMessageFromTagAndNumbers) {
     ColdPathLogger logger;
     const std::string line = logger.render(LogMessage{
@@ -1048,13 +884,7 @@ TEST(ColdPathLogger, RendersGapMessageFromTagAndNumbers) {
     EXPECT_NE(line.find("12"), std::string::npos);
 }
 
-// --- T16: Engine — 3-thread pipeline wiring + CPU pinning ------------------
 
-// Deterministic model of the shutdown race: the first pop observes an empty
-// ring, then the producer's completion publication makes its final item
-// visible before the completion flag is checked. A correct drain operation
-// must recheck the ring after observing completion instead of reporting that
-// the ring is drained.
 struct FinalItemAfterCompletionRing {
     int pop_calls = 0;
 
@@ -1087,10 +917,6 @@ TEST(EngineShutdown, ProducerBatchEndCapsAt64AndFinalCount) {
     EXPECT_EQ(producer_batch_end(64, 65), 65);
 }
 
-// (59) T16 tracer bullet / acceptance smoke: the full pipeline (T1 sim ->
-// market ring -> T2 LOB owner + SequenceTracker -> log ring -> T3 logger) runs
-// 1M events end-to-end. Lossless market ring (T1 spins on full) => every event
-// received and clean sequencing; crossings stay under the documented <1% bound.
 TEST(Engine, EndToEndSmokeDeliversEveryEventLossless) {
     Engine engine(/*seed=*/42);
     const std::uint64_t N = 1'000'000;
@@ -1100,8 +926,103 @@ TEST(Engine, EndToEndSmokeDeliversEveryEventLossless) {
     EXPECT_EQ(r.status, EngineStatus::Completed);
     EXPECT_EQ(r.gap_count, 0u);                 // lossless => clean sequencing
     EXPECT_EQ(r.dup_count, 0u);
-    EXPECT_LT(r.rejected_crossings, N / 100);   // documented <1% bound
+    EXPECT_EQ(r.rejected_crossings, 0u);
+    EXPECT_EQ(r.events_applied, N);
 }
+
+TEST(Engine, FailedBookUpdateStopsBeforeLaterMutation) {
+    const std::array<MarketEvent, 3> failures{{
+        {.seq = 1, .order_id = 1, .send_tick = 0, .qty = 1, .price_idx = 100,
+         .op = MarketOp::Add, .side = Side::Bid},
+        {.seq = 1, .order_id = 2, .send_tick = 0, .qty = 1, .price_idx = 100,
+         .op = MarketOp::Add, .side = Side::Ask},
+        {.seq = 1, .order_id = 999, .send_tick = 0, .qty = 1, .price_idx = 0,
+         .op = MarketOp::Cancel, .side = Side::Bid},
+    }};
+    for (const auto& failure : failures) {
+        const std::array<MarketEvent, 3> events{{
+            {.seq = 0, .order_id = 1, .send_tick = 0, .qty = 1, .price_idx = 100,
+             .op = MarketOp::Add, .side = Side::Bid},
+            failure,
+            {.seq = 2, .order_id = 1, .send_tick = 0, .qty = 1, .price_idx = 0,
+             .op = MarketOp::Cancel, .side = Side::Bid},
+        }};
+        const auto r = Engine(42).run_events(events);
+        EXPECT_EQ(r.status, EngineStatus::BookApplyFailure);
+        const auto expected = failure.op == MarketOp::Cancel
+            ? BookUpdateResult::UnknownOrderId
+            : (failure.side == Side::Ask ? BookUpdateResult::CrossingUnsupported
+                                        : BookUpdateResult::DuplicateOrderId);
+        EXPECT_EQ(r.book_failure, expected);
+        EXPECT_EQ(r.failed_seq, 1u);
+        EXPECT_EQ(r.failed_order_id, failure.order_id);
+        EXPECT_EQ(r.events_applied, 1u);
+        EXPECT_EQ(r.book_failure_lines, 1u);
+        EXPECT_FALSE(benchmark_lossless(r, events.size()));
+        EXPECT_EQ(r.events_received, 2u);
+        EXPECT_EQ(r.final_active_orders, 1u);
+    }
+}
+
+TEST(Engine, SimulatorEdgeSeedProducesOnlyApplicableEvents) {
+    const auto r = Engine(80).run(1000);
+    EXPECT_EQ(r.status, EngineStatus::Completed);
+    EXPECT_EQ(r.rejected_crossings, 0u);
+    EXPECT_EQ(r.events_received, 1000u);
+    EXPECT_TRUE(benchmark_lossless(r, 1000));
+}
+
+TEST(BenchmarkValidation, ReceivedButRejectedEventsAreNotLossless) {
+    auto r = Engine(80).run(1000);
+    ASSERT_TRUE(benchmark_lossless(r, 1000));
+    --r.events_applied;
+    EXPECT_FALSE(benchmark_lossless(r, 1000));
+    ++r.events_applied;
+    r.status = EngineStatus::BookApplyFailure;
+    EXPECT_FALSE(benchmark_lossless(r, 1000));
+    r.status = EngineStatus::Completed;
+    r.rejected_crossings = 1;
+    EXPECT_FALSE(benchmark_lossless(r, 1000));
+}
+
+TEST(Engine, FullPoolDuplicateHasSpecificFailureReason) {
+    std::vector<MarketEvent> events(POOL_CAPACITY + 2);
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        events[i] = MarketEvent{.seq = i, .order_id = i, .send_tick = 0,
+            .qty = 1, .price_idx = 100, .op = MarketOp::Add, .side = Side::Bid};
+    }
+    events[POOL_CAPACITY].order_id = 0;
+    events.back().op = MarketOp::Cancel;
+    events.back().order_id = 1;
+    const auto r = Engine(42).run_events(events);
+    EXPECT_EQ(r.status, EngineStatus::BookApplyFailure);
+    EXPECT_EQ(r.book_failure, BookUpdateResult::DuplicateOrderId);
+    EXPECT_EQ(r.events_received, POOL_CAPACITY + 1);
+    EXPECT_EQ(r.events_applied, POOL_CAPACITY);
+    EXPECT_EQ(r.pool_exhausted_drops, 0u);
+    EXPECT_EQ(r.final_active_orders, POOL_CAPACITY);
+}
+
+#if defined(__aarch64__)
+TEST(Engine, FailedFinalEventCannotProduceValidLatencyResults) {
+    const std::array<MarketEvent, 2> events{{
+        {.seq = 0, .order_id = 1, .send_tick = 0, .qty = 1, .price_idx = 100,
+         .op = MarketOp::Add, .side = Side::Bid},
+        {.seq = 1, .order_id = 999, .send_tick = 0, .qty = 1, .price_idx = 0,
+         .op = MarketOp::Cancel, .side = Side::Bid},
+    }};
+    Engine engine(42);
+    engine.set_paced_rate(1'000'000);
+    engine.set_record_latency(true);
+    const auto r = engine.run_events(events);
+    EXPECT_EQ(r.events_received, events.size());
+    EXPECT_EQ(r.events_applied, 1u);
+    EXPECT_EQ(r.book_failure, BookUpdateResult::UnknownOrderId);
+    EXPECT_FALSE(r.latency_valid);
+    EXPECT_EQ(r.latency_samples, 0u);
+    EXPECT_FALSE(benchmark_lossless(r, events.size()));
+}
+#endif
 
 TEST(Engine, SequenceGapStopsBeforeLaterEventsAreConsumed) {
     const std::array<MarketEvent, 5> events{{
@@ -1133,11 +1054,11 @@ TEST(Engine, SequenceGapCancelsProducerBeforeAFullRingCanDeadlock) {
     for (std::size_t i = 0; i < N; ++i) {
         events[i] = MarketEvent{
             .seq = i < 3 ? i : i + 1,
-            .order_id = 0,
+            .order_id = i,
             .send_tick = 0,
             .qty = 1,
             .price_idx = 0,
-            .op = MarketOp::Cancel,
+            .op = MarketOp::Add,
             .side = Side::Bid,
         };
     }
@@ -1152,10 +1073,74 @@ TEST(Engine, SequenceGapCancelsProducerBeforeAFullRingCanDeadlock) {
 }
 
 
-// (60) T17 acceptance smoke: while the pipeline runs, T2 periodically packs a
-// stats snapshot into the log ring; at shutdown it pushes a two-message counter
-// summary. T3 renders both and tallies how many of each it produced. A 1M-event
-// run must tick at least once and emit exactly the two summary lines.
+TEST(Engine, PoolExhaustionStopsTheRunInsteadOfDroppingOrders) {
+    // POOL_CAPACITY non-crossing bids fill the book; the next add has nowhere
+    // to go. Prior to this path it returned false and vanished silently.
+    constexpr std::uint64_t TRAILING_CANCELS = 16;
+    std::vector<MarketEvent> events;
+    events.reserve(POOL_CAPACITY + 1 + TRAILING_CANCELS);
+    for (std::uint64_t i = 0; i <= POOL_CAPACITY; ++i) {
+        MarketEvent e{};
+        e.seq       = i;
+        e.op        = MarketOp::Add;
+        e.side      = Side::Bid;
+        e.price_idx = 400;
+        e.qty       = 1;
+        e.order_id  = i + 1;
+        events.push_back(e);
+    }
+    // Cancels of ids that ARE live. If the engine kept consuming past the
+    // capacity failure these would land and shrink the book.
+    for (std::uint64_t k = 0; k < TRAILING_CANCELS; ++k) {
+        MarketEvent e{};
+        e.seq      = POOL_CAPACITY + 1 + k;
+        e.op       = MarketOp::Cancel;
+        e.order_id = k + 1;
+        events.push_back(e);
+    }
+
+    Engine engine(/*seed=*/42);
+    EngineResult r = engine.run_events(events);
+
+    EXPECT_EQ(r.status, EngineStatus::BookApplyFailure);   // fatal, not silent
+    EXPECT_EQ(r.events_applied, POOL_CAPACITY);
+    EXPECT_EQ(r.book_failure, BookUpdateResult::PoolExhausted);
+    EXPECT_EQ(r.pool_exhausted_drops, 1u);              // exactly the one add
+    EXPECT_EQ(r.peak_pool_occupancy, POOL_CAPACITY);
+    EXPECT_EQ(r.book_failure_lines, 1u);                     // operator saw a record
+    EXPECT_EQ(r.gap_lines, 0u);                         // not a sequencing fault
+
+    // No event after the failing add was applied: consumption stopped at it,
+    // and the trailing cancels never reached the book.
+    EXPECT_EQ(r.events_received, POOL_CAPACITY + 1);
+    // The book holds exactly the adds it accepted -- the failed add left no
+    // half-inserted node behind, and no later cancel removed one.
+    EXPECT_EQ(r.final_active_orders, POOL_CAPACITY);
+}
+
+TEST(Engine, HealthyLongRunNeverExhaustsThePool) {
+    Engine engine(/*seed=*/42);
+    EngineResult r = engine.run(1'000'000);
+
+    EXPECT_EQ(r.status, EngineStatus::Completed);
+    EXPECT_EQ(r.pool_exhausted_drops, 0u);   // the silent-loss bug, regressed
+    EXPECT_EQ(r.dup_id_drops, 0u);
+    EXPECT_LT(r.peak_pool_occupancy, POOL_CAPACITY);  // headroom remained
+}
+
+TEST(MarketDataSim, LiveOrderCountReachesSteadyStateBelowCapacity) {
+    // The generator used to mint orders faster than it could retire them, so
+    // live count grew monotonically until any fixed pool ran dry.
+    // 500k events crosses LIVE_TARGET many times over; keeps TSAN runs cheap.
+    MarketDataSimulator sim(42);
+    for (int i = 0; i < 500'000; ++i) {
+        (void)sim.next();
+        ASSERT_LE(sim.live_count(), MarketDataSimulator::LIVE_TARGET);
+    }
+    EXPECT_GT(sim.live_count(), 0u);
+    EXPECT_LT(MarketDataSimulator::LIVE_TARGET, POOL_CAPACITY);  // headroom
+}
+
 TEST(Engine, EmitsPeriodicStatsAndShutdownSummary) {
     Engine engine(/*seed=*/42);
     EngineResult r = engine.run(1'000'000);
@@ -1163,24 +1148,13 @@ TEST(Engine, EmitsPeriodicStatsAndShutdownSummary) {
     EXPECT_EQ(r.summary_lines, 2u);  // two-message shutdown summary
 }
 
-// --- T25: benchmark harness ------------------------------------------------
 
-// (61) Tracer bullet: ticks_to_ns pins the units contract (ns, not cycles).
-// cntfrq is injected so the test is deterministic and never touches hardware.
-// 24 MHz: one tick is 1e9/24e6 ≈ 41.667 ns; 24 ticks is exactly 1000 ns.
-// 1 GHz: one tick is exactly 1 ns.
 TEST(Harness, TicksToNsConvertsAtKnownFrequency) {
     EXPECT_NEAR(ticks_to_ns(1, 24'000'000ull), 41.6667, 1e-3);
     EXPECT_NEAR(ticks_to_ns(24, 24'000'000ull), 1000.0, 1e-6);
     EXPECT_NEAR(ticks_to_ns(1000, 1'000'000'000ull), 1000.0, 1e-6);
 }
 
-// (62) PercentileRecorder stores raw ticks via indexed assignment, then sorts,
-// converts to ns, and reports percentiles by index = floor(p*(n-1)). Input is
-// scrambled (100..1) to prove the sort; cntfrq = 1 GHz makes one tick == one ns
-// so the expected ns values are exact. n=100 sorted asc = 1..100:
-//   min = sorted[0] = 1, median = sorted[49] = 50, p99 = sorted[98] = 99.
-// median (50 ns) clears the 5 ns floor at 1 GHz, so below_floor is false.
 TEST(Harness, PercentileRecorderSortsRawTicksToNsStats) {
     constexpr std::uint64_t GHZ = 1'000'000'000ull;
     constexpr std::size_t   N   = 100;
@@ -1193,9 +1167,6 @@ TEST(Harness, PercentileRecorderSortsRawTicksToNsStats) {
     EXPECT_FALSE(s.below_floor);
 }
 
-// (63) Sub-floor rejection: at 24 MHz the period is ~41.7 ns and the floor is
-// ~208 ns. Samples of 2 ticks (~83 ns) sit below the floor, so the recorder
-// must flag below_floor — that technique belongs in batch-aggregate mode.
 TEST(Harness, PercentileRecorderFlagsSubFloorMedian) {
     constexpr std::uint64_t MHZ24 = 24'000'000ull;
     constexpr std::size_t   N     = 50;
@@ -1205,9 +1176,6 @@ TEST(Harness, PercentileRecorderFlagsSubFloorMedian) {
     EXPECT_TRUE(s.below_floor);
 }
 
-// (64) batch_stats: per-op = batch_ns/K is precomputed by the caller; this pure
-// helper reduces R per-op samples to mean + population (run-to-run) stddev.
-// {10,20,30,40,50}: mean 30, variance 200, stddev sqrt(200).
 TEST(Harness, BatchStatsMeanAndStddev) {
     std::vector<double> per_op = {10.0, 20.0, 30.0, 40.0, 50.0};
     BatchStats b = batch_stats(per_op);
@@ -1215,9 +1183,6 @@ TEST(Harness, BatchStatsMeanAndStddev) {
     EXPECT_NEAR(b.stddev_ns, std::sqrt(200.0), 1e-9);
 }
 
-// (65) Significance gate: a 2x speedup with baseline well above the floor must
-// be reported. Constant inputs make every bootstrap resample's ratio exactly
-// 2.0, so the 95% CI is [2,2] — excludes 1.0 — and baseline (100) > floor (10).
 TEST(Harness, BootstrapSpeedupSignificantWhenCiExcludesOne) {
     std::vector<double> base(30, 100.0), opt(30, 50.0);
     SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/10.0);
@@ -1226,32 +1191,19 @@ TEST(Harness, BootstrapSpeedupSignificantWhenCiExcludesOne) {
     EXPECT_GT(s.ci_lo, 1.0);
 }
 
-// (66) "No measurable impact": identical distributions give ratio 1.0 in every
-// resample, so the CI straddles 1.0 and the speedup is NOT significant — the
-// legitimate honest result, not a failure.
 TEST(Harness, BootstrapSpeedupNoMeasurableImpactWhenOverlapping) {
     std::vector<double> base(30, 100.0), opt(30, 100.0);
     SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/10.0);
     EXPECT_FALSE(s.significant);
 }
 
-// (67) Floor gate dominates: a clean 2x ratio is still NOT quotable when the
-// baseline (100) sits below the resolution floor (200) — sub-floor baselines
-// can't be measured per-op, so no speedup may be claimed.
 TEST(Harness, BootstrapSpeedupGatedWhenBaselineBelowFloor) {
     std::vector<double> base(30, 100.0), opt(30, 50.0);
     SpeedupResult s = bootstrap_speedup(base, opt, /*floor_ns=*/200.0);
     EXPECT_FALSE(s.significant);
 }
 
-// --- T26 technique kernels: variant equivalence (CI gate, portable) ---------
-// The benchmark NUMBERS live in bench_results.md (VM-only, environment-
-// dependent). What CI locks here is the invariant that an optimization must not
-// change the ANSWER, only the speed: baseline and optimized variants of each
-// technique must agree on every input.
 
-// (b) ring wrap: constexpr MASK (seq & (N-1)) must equal runtime seq % N for
-// all sequence numbers, including past the 32-bit and N boundaries.
 TEST(TechniqueB, MaskAndModuloAgreeAcrossWraps) {
     constexpr std::size_t N = 1024;  // power of two (SPSC ring invariant)
     for (std::size_t s = 0; s < 200000; ++s) {
@@ -1260,12 +1212,9 @@ TEST(TechniqueB, MaskAndModuloAgreeAcrossWraps) {
     }
 }
 
-// (c) branch hints steer code layout, never results: hinted and unhinted
-// variants must sum a mixed hot/cold stream identically.
 TEST(TechniqueC, HintedAndUnhintedAgreeOnMixedStream) {
     std::vector<std::int32_t> data(50000);
     for (std::size_t i = 0; i < data.size(); ++i) {
-        // ~1 in 64 negative → exercises the rare cold path deterministically.
         data[i] = (i % 64 == 0) ? -static_cast<std::int32_t>(i)
                                 : static_cast<std::int32_t>(i);
     }
@@ -1273,8 +1222,6 @@ TEST(TechniqueC, HintedAndUnhintedAgreeOnMixedStream) {
               (process_branch_stream<HintMode::Hinted>(data.data(), data.size())));
 }
 
-// (d) prefetch is a cache hint, never changes the result: prefetched and plain
-// best-bid scans must return the same index across empty / single / mixed books.
 TEST(TechniqueD, PrefetchedAndPlainScanAgree) {
     constexpr int N = 1024;
     std::vector<std::int32_t> qty(N, 0);
@@ -1289,24 +1236,16 @@ TEST(TechniqueD, PrefetchedAndPlainScanAgree) {
     check();
 }
 
-// (a) the padding policy itself is the invariant: at CACHELINE = 128, the
-// aligned counters / padded slots must occupy separate cache lines, and the
-// packed variants must fit within one — this is what the false-sharing
-// benchmark toggles, and it ties back to T00's host=128 width.
 TEST(TechniqueA, PaddingPolicySeparatesLinesAtCacheline) {
-    EXPECT_EQ(CACHELINE, 128u);                            // T00 host width
-    // (a1) counters
+    EXPECT_EQ(CACHELINE, 128u);
     EXPECT_GE(alignof(TwoCounters<true>), CACHELINE);
     EXPECT_GE(sizeof(TwoCounters<true>), 2 * CACHELINE);   // a line each
     EXPECT_LT(sizeof(TwoCounters<false>), CACHELINE);      // packed: same line
-    // (a2) slots
     EXPECT_GE(alignof(PaddedSlot<true>), CACHELINE);
     EXPECT_GE(sizeof(PaddedSlot<true>), CACHELINE);        // one full line
     EXPECT_LT(sizeof(PaddedSlot<false>), CACHELINE);       // packed 24 B
 }
 
-// (f) the cache-OFF ring variant (UseCachedPosition=false) must stay lossless
-// and FIFO — toggling the optimization changes speed, never delivery order.
 TEST(TechniqueF, NoCacheRingIsLosslessAndFifo) {
     SPSCRingBuffer<int, 4, /*UseCachedPosition=*/false> ring;
     int out = -1;
@@ -1322,8 +1261,6 @@ TEST(TechniqueF, NoCacheRingIsLosslessAndFifo) {
     EXPECT_FALSE(ring.pop(out));            // empty again
 }
 
-// (e) NEON vectorization must not change the answer: the vcgtq_s32 lane-count
-// must equal the scalar count over a deterministic pos/zero/neg mix. ARM-only.
 #if defined(__aarch64__)
 TEST(TechniqueE, NeonAndScalarDepthCountAgree) {
     constexpr int N = 1024;  // multiple of 4
@@ -1336,10 +1273,6 @@ TEST(TechniqueE, NeonAndScalarDepthCountAgree) {
 }
 #endif  // __aarch64__
 
-// (68) Hardware smoke: the real virtual counter must advance, cntfrq must be
-// sane, and the batch-aggregate glue must produce a positive, finite per-op ns
-// from a known-size workload. Values aren't asserted (hardware-dependent) —
-// this proves the asm + glue path works on the VM. ARM-only.
 #if defined(__aarch64__)
 TEST(Harness, VirtualCounterAdvancesAndBatchGlueProducesNs) {
     const std::uint64_t cntfrq = read_counter_frequency();
@@ -1347,14 +1280,14 @@ TEST(Harness, VirtualCounterAdvancesAndBatchGlueProducesNs) {
 
     const std::uint64_t a = read_virtual_count();
     volatile std::uint64_t spin = 0;
-    for (int k = 0; k < 100000; ++k) spin += static_cast<std::uint64_t>(k);
+    for (int k = 0; k < 100000; ++k) spin = spin + static_cast<std::uint64_t>(k);
     const std::uint64_t b = read_virtual_count();
     EXPECT_GT(b, a);  // counter moved forward
 
     constexpr std::size_t K = 1000;
     volatile std::uint64_t acc = 0;
     BatchStats bs = run_batch_aggregate(K, /*R=*/30, cntfrq, [&] {
-        for (std::size_t i = 0; i < K; ++i) acc += i;
+        for (std::size_t i = 0; i < K; ++i) acc = acc + i;
     });
     EXPECT_GT(bs.mean_per_op_ns, 0.0);
     EXPECT_TRUE(std::isfinite(bs.mean_per_op_ns));
@@ -1362,13 +1295,7 @@ TEST(Harness, VirtualCounterAdvancesAndBatchGlueProducesNs) {
 }
 #endif  // __aarch64__
 
-// --- T34: intended-send-time stamp + paced producer -------------------------
 
-// (69) Pacing math is pure and deterministic (cntfrq injected, no hardware):
-// event i's intended send tick is start + i*cntfrq/rate. At 24 MHz and 1M
-// events/sec the spacing is exactly 24 ticks; i=0 is due at start; the
-// schedule is monotone. This is the coordinated-omission-critical contract:
-// the schedule depends only on (start, i, rate), never on when pushes landed.
 TEST(PacedProducer, IntendedTickScheduleIsExactAndMonotone) {
     constexpr std::uint64_t MHZ24 = 24'000'000ull;
     constexpr std::uint64_t RATE  = 1'000'000ull;  // 1M events/sec
@@ -1386,10 +1313,6 @@ TEST(PacedProducer, IntendedTickScheduleIsExactAndMonotone) {
     }
 }
 
-// (70) Paced engine run: at `rate` events/sec, n events cannot finish faster
-// than n/rate wall time — the producer waits for each event's intended tick.
-// Lossless invariants must survive pacing unchanged. ARM-only (the pacer reads
-// the hardware virtual counter).
 #if defined(__aarch64__)
 TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
     constexpr std::uint64_t N    = 50'000;
@@ -1402,17 +1325,12 @@ TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
     const auto t1 = std::chrono::steady_clock::now();
     const double secs = std::chrono::duration<double>(t1 - t0).count();
 
-    // Floor is (N-1)/rate, not N/rate: event i is due at start + i/rate, so
-    // the LAST event's deadline is (N-1)/rate after start. Asserting N/rate
-    // would flake on a machine that drains + joins within one 2 us interval.
+    // Event 0 is due at the start, so N events span N - 1 pacing intervals.
     EXPECT_GE(secs, static_cast<double>(N - 1) / RATE);
     EXPECT_EQ(r.events_emitted, N);
     EXPECT_EQ(r.events_received, N);  // lossless under pacing
     EXPECT_EQ(r.gap_count, 0u);
     EXPECT_EQ(r.dup_count, 0u);
-    // T36: the engine reports its pipeline active window (spawn -> last join,
-    // excluding recorder finalization); it can't be zero and can't exceed the
-    // wall time measured around the whole run() call.
     EXPECT_GT(r.pipeline_ticks, 0u);
     const double pipeline_secs =
         ticks_to_ns(r.pipeline_ticks, read_counter_frequency()) / 1e9;
@@ -1420,12 +1338,7 @@ TEST(Engine, PacedRunTakesAtLeastNOverRateAndStaysLossless) {
 }
 #endif  // __aarch64__
 
-// --- T35: tick-to-book recording + p99.9/max --------------------------------
 
-// (71) PercentileStats tail extension: p99.9 and max, same index convention as
-// the existing percentiles (idx = floor(p*(n-1))), deterministic at 1 GHz
-// (1 tick == 1 ns). n=2000 scrambled desc = sorted asc 1..2000:
-//   p99.9 = sorted[floor(0.999*1999)] = sorted[1997] = 1998, max = 2000.
 TEST(Harness, PercentileRecorderReportsP999AndMax) {
     constexpr std::uint64_t GHZ = 1'000'000'000ull;
     constexpr std::size_t   N   = 2000;
@@ -1439,10 +1352,6 @@ TEST(Harness, PercentileRecorderReportsP999AndMax) {
     EXPECT_LE(s.p999_ns, s.max_ns);
 }
 
-// (72) Tick-to-book recording through the Engine seam: a paced run with
-// recording on yields exactly one sample per event received, and the finalized
-// stats are ordered and positive. Values are hardware-dependent; only shape is
-// asserted. ARM-only (stamps + deltas come from the virtual counter).
 #if defined(__aarch64__)
 TEST(Engine, PacedRecordedRunYieldsOneOrderedSamplePerEvent) {
     constexpr std::uint64_t N    = 50'000;
@@ -1463,9 +1372,6 @@ TEST(Engine, PacedRecordedRunYieldsOneOrderedSamplePerEvent) {
 }
 #endif  // __aarch64__
 
-// (73) Recording is opt-in and pacing-gated: default runs record nothing, and
-// recording without a paced rate is a documented no-op (free-run stamps are 0,
-// so "now - 0" deltas would be garbage — the engine refuses to record them).
 TEST(Engine, RecordingIsOffByDefaultAndRequiresPacing) {
     {
         Engine engine(/*seed=*/42);
@@ -1482,11 +1388,7 @@ TEST(Engine, RecordingIsOffByDefaultAndRequiresPacing) {
     }
 }
 
-// --- T39: wire codec (MarketEvent <-> fixed-size datagram) ------------------
 
-// (74) Round-trip: encode -> decode reproduces every MarketEvent field exactly,
-// for both ops and both sides. The 64-bit fields carry distinct high bytes so a
-// truncated, reordered, or sign-extended field cannot round-trip by luck.
 TEST(WireCodec, RoundTripPreservesEveryField) {
     const MarketEvent cases[] = {
         {0x0102030405060708u, 0x1112131415161718u, 0x2122232425262728u,
@@ -1509,9 +1411,6 @@ TEST(WireCodec, RoundTripPreservesEveryField) {
     }
 }
 
-// (75) The wire format is a CONTRACT (little-endian, fixed offsets), not an
-// accident of struct layout: pin the exact bytes of one representative event so
-// a native-endian or offset-shuffling encoder cannot pass by round-tripping.
 TEST(WireCodec, WireLayoutIsLittleEndianAtFixedOffsets) {
     const MarketEvent in{0x0102030405060708u, 0x1112131415161718u,
                          0x2122232425262728u, 0x0304, 0x0102,
@@ -1530,9 +1429,6 @@ TEST(WireCodec, WireLayoutIsLittleEndianAtFixedOffsets) {
     EXPECT_EQ(buf[32], static_cast<std::uint8_t>(Side::Ask));
 }
 
-// (76) Exact-size datagrams only: every truncation of a valid data datagram,
-// the empty datagram, and an oversized one are all rejected as Malformed. UDP
-// preserves message boundaries, so a wrong length is corruption, not framing.
 TEST(WireCodec, TruncatedOversizedAndEmptyAreRejected) {
     const MarketEvent in{1, 2, 3, 4, 5, MarketOp::Add, Side::Bid};
     std::uint8_t data[WIRE_DATA_SIZE];
@@ -1549,11 +1445,6 @@ TEST(WireCodec, TruncatedOversizedAndEmptyAreRejected) {
     EXPECT_EQ(decode_datagram(big, 0).status, WireDecodeStatus::Malformed);
 }
 
-// (77) Range validation, price axis: the decoder enforces the book's OWN bound
-// (price_idx < MAX_LEVELS) and rejects rather than clamps — an out-of-range
-// index must never reach add_order's asserted precondition. Encode does not
-// validate (it trusts the in-process simulator), which is exactly what lets the
-// test forge hostile datagrams through the public seam.
 TEST(WireCodec, OutOfRangePriceIdxIsRejectedAtTheBoundary) {
     MarketEvent ev{1, 2, 3, 4, LimitOrderBook::MAX_LEVELS - 1,
                    MarketOp::Add, Side::Bid};
@@ -1571,9 +1462,6 @@ TEST(WireCodec, OutOfRangePriceIdxIsRejectedAtTheBoundary) {
               WireDecodeStatus::Malformed);
 }
 
-// (78) Range validation, qty: [1, QTY_MAX] exactly. Zero, QTY_MAX+1, and a
-// negative qty (whose two's-complement wire image is a huge unsigned value)
-// are all rejected; both closed-interval endpoints are accepted.
 TEST(WireCodec, QtyOutsideOneToMaxIsRejected) {
     MarketEvent ev{1, 2, 3, 1, 5, MarketOp::Add, Side::Bid};
     std::uint8_t buf[WIRE_DATA_SIZE];
@@ -1589,9 +1477,6 @@ TEST(WireCodec, QtyOutsideOneToMaxIsRejected) {
     EXPECT_EQ(status_of(-1), WireDecodeStatus::Malformed);
 }
 
-// (79) Enum bytes and the type tag: op/side bytes beyond their last enumerator
-// are rejected, as is an unknown leading type byte — a datagram from a
-// different (or future) protocol version must not decode as data.
 TEST(WireCodec, BadOpSideAndTypeBytesAreRejected) {
     const MarketEvent ok{1, 2, 3, 4, 5, MarketOp::Add, Side::Bid};
     std::uint8_t buf[WIRE_DATA_SIZE];
@@ -1614,9 +1499,6 @@ TEST(WireCodec, BadOpSideAndTypeBytesAreRejected) {
               WireDecodeStatus::Malformed);
 }
 
-// (80) End-of-stream: the 1-byte control datagram decodes as Eos, is distinct
-// from every data decode, and is itself size-exact — an EOS tag with trailing
-// bytes or a data-sized EOS is Malformed, never a silent shutdown signal.
 TEST(WireCodec, EosEncodesDecodesAndIsSizeExact) {
     std::uint8_t eos[WIRE_EOS_SIZE];
     ASSERT_EQ(encode_eos(eos), WIRE_EOS_SIZE);
@@ -1633,5 +1515,3 @@ TEST(WireCodec, EosEncodesDecodesAndIsSizeExact) {
     encode_event(in, data);
     EXPECT_NE(decode_datagram(data, WIRE_DATA_SIZE).status, WireDecodeStatus::Eos);
 }
-
-// main() is provided by GTest::gtest_main (linked in CMakeLists.txt).

@@ -1,8 +1,4 @@
-// hft-engine-mvp — deterministic fuzz harness entry point (T18).
-//
-// Drives FuzzerHarness with a seed and iteration count from the command line.
-// Exit 0 = clean run; exit 1 = invariant violation (details on stderr);
-// exit 2 = bad usage. The TSAN gate runs `hft_fuzz --iters=10000000`.
+// Command-line entry point for deterministic fuzzing.
 #include <cinttypes>
 #include <cstdio>
 

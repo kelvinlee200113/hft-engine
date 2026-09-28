@@ -1,20 +1,20 @@
 # ADR-0001: Dense per-side total_qty mirror
 
-Date: 2026-06-12 (decided during T10)
+Date: 2026-06-12
 Status: accepted
 
 ## Context
 
-`scan_best(Side)` — the fuzz-time truth oracle and the T26e benchmark rival —
+`scan_best(Side)` — the fuzz-time truth oracle and the benchmark rival —
 needs to scan one side's per-level quantities. The quantities already exist
 inside `PriceLevel`, but each level is `alignas(128)`, so the embedded
 counters sit at stride 128: a scan touches 128 KB/side (1024 lines), and NEON
 cannot consume them at all (16-byte vector loads get 1 useful lane out of 4,
 and ARM NEON has no gather instruction for strided lanes).
 
-The PRD's T26e SIMD scan therefore needs a dense `int32_t[1024]` layout.
-The open question (logged at T08): build that dense mirror now, or defer to
-T26e?
+A SIMD scan therefore needs a dense `int32_t[1024]` layout. The question was
+whether to add that mirror with the scalar book or wait until the SIMD
+benchmark.
 
 ## Decision
 
@@ -23,7 +23,7 @@ Each book side keeps a dense mirror `int32_t bid_qty_/ask_qty_[MAX_LEVELS]`
 `+= qty`, `cancel_order` does `-= qty` (before `pool_.release`, while the
 node is still readable). `scan_best` and the future NEON scan read the
 mirror; the `PriceLevel`'s own counter still serves `empty()` and per-level
-invariants. Decided in T10 — **before** the fuzz gate freezes the hot path.
+invariants.
 
 ## Tradeoffs
 
@@ -38,18 +38,16 @@ Accepted costs:
   cluster near the best, so the mirror's hot lines stay L1-resident.
 - 8 KB of state that exists for the scan/oracle path only.
 
-Rejected alternative (defer to T26e): keeps T10 one store leaner, but the
-oracle would scan stride-128 embedded counters (slow fuzz iterations exactly
-when T18 needs throughput), and T26e would retrofit stores into add/cancel
-*after* they passed the 100M-op fuzz and TSAN gates — re-opening certified
-hot-path code is the worst time to touch it. Deferral bought no information:
-"SIMD needs dense data" was already known.
+Rejected alternative: defer the mirror until the SIMD benchmark. This keeps
+one store leaner, but makes the oracle scan stride-128 embedded counters during
+fuzzing and requires a later change to the already-tested add/cancel paths.
 
 ## Consequences
 
-- `scan_best` is a cheap dense scalar scan; T26e can add the NEON variant
+- `scan_best` is a cheap dense scalar scan; a NEON variant can be added
   without touching `add_order`/`cancel_order`.
 - Any future mutation entry point MUST update level, mirror, and cache
   together (today there are exactly two: add and cancel; the book is
   single-thread-owned by design).
-- If T26e is ever cut, the mirror stays justified as the oracle's fast path.
+- Even without the NEON benchmark, the mirror remains useful as the oracle's
+  fast path.

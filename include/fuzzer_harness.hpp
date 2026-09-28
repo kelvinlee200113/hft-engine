@@ -1,17 +1,7 @@
-// hft-engine-mvp — FuzzerHarness (T18)
-//
 // Seeded, deterministic, single-threaded property fuzzer for LimitOrderBook.
-// Uniform-random add/cancel mix that never crosses by construction (prices are
-// drawn inside the spread via best_*_cached()). Checks cheap invariants every
-// op and full-sweep invariants every INVARIANT_FULL_SWEEP_INTERVAL ops.
-// NOT hot-path code: the book it hammers is hot; the driver is not.
-//
-// Determinism contract (T20 replay depends on it): every random decision is a
-// raw rng_() draw reduced by modulo -- std::uniform_int_distribution is NOT
-// used because the standard pins the mt19937_64 stream but leaves the
-// distribution's mapping implementation-defined. Modulo bias is irrelevant
-// for fuzzing. Same seed => bit-identical run, any stdlib.
-//
+// Prices stay inside the spread. Cheap invariants run per operation; full
+// invariants run periodically. Raw mt19937_64 draws keep replay stable across
+// standard-library implementations.
 #pragma once
 
 #include <algorithm>
@@ -26,15 +16,14 @@
 
 #include "limit_order_book.hpp"
 
-// Everything a caller (gtest, hft_fuzz main, T20 replay) needs to judge a run.
-// failed_invariant is a string literal -- no allocation on the failure path.
+// Summary returned to tests, the CLI, and replay.
 struct FuzzResult {
     bool          clean;             // true iff every invariant held
     std::uint64_t seed;              // echo: reproduce with this
     std::uint64_t iterations;        // ops actually executed
     std::uint64_t fail_iteration;    // valid only when !clean
     const char*   failed_invariant;  // nullptr when clean
-    // Op-mix accounting: proves the run exercised every path it claims to.
+    // Operation mix covered by the run.
     std::uint64_t adds_ok;           // successful adds
     std::uint64_t cancels_ok;        // successful cancels
     std::uint64_t dup_rejects;       // deliberate duplicate-id adds, rejected
@@ -42,22 +31,15 @@ struct FuzzResult {
     std::uint64_t crossing_rejects;  // book's counter -- must stay 0 (never-cross)
 };
 
-// T19: adversarial 4-phase schedule. Percentages, must sum to 100; defaults
-// are the spec mix. The scheduler is BLOCK-based: an independent per-op draw
-// cannot express stateful programs like "drain the pool, THEN alternate" --
-// a phase needs uninterrupted ownership of consecutive ops so other phases
-// don't undo its progress.
+// Block-based phase weights; percentages must sum to 100.
 struct PhaseWeights {
     int boundary = 20;  // cancel just-added orders (young state)
     int exhaust  = 15;  // park near POOL_CAPACITY (crowded state)
     int churn    = 15;  // add/cancel at the best (cache scan-down)
-    int random   = 50;  // T18 uniform mix (carries the bad-input injection)
+    int random   = 50;  // Uniform mix with invalid-input injection.
 };
 
-// T20: the spec's "final LOB state", capturable from a harness and
-// bit-comparable against another. Live orders are sorted by id so equality
-// does not depend on index walk order (debug_for_each_live walks in hash
-// order). File scope so ReplayReport can hold one.
+// Canonical final state. Live orders are sorted by ID before comparison.
 struct Fingerprint {
     int         best_bid;
     int         best_ask;
@@ -68,8 +50,11 @@ struct Fingerprint {
     bool operator==(const Fingerprint&) const = default;
 };
 
-// T20: outcome of a lockstep replay comparison (FuzzerHarness::replay).
+// Outcome of a lockstep replay comparison.
 struct ReplayReport {
+    bool          invariants_held = true;
+    std::uint64_t fail_iteration = 0;  // valid when !invariants_held
+    const char*   failed_invariant = nullptr;
     bool          ops_matched;         // ops equal at every compared index
     std::uint64_t first_divergence;    // valid only when !ops_matched
     bool          fingerprints_equal;  // final book state bit-identical
@@ -77,59 +62,34 @@ struct ReplayReport {
     Fingerprint   final_state;         // replay's resulting book (for cross-checks)
 };
 
-// T22: the harness is templated on the book type so the meta-test (T23) can
-// run generation against a deliberately-broken book WITHOUT a vtable in the
-// hot path -- add_order/cancel_order are non-virtual, so a base pointer would
-// statically dispatch to the correct LimitOrderBook version; a template binds
-// the broken type at compile time instead. The alias below keeps every
-// existing caller (`FuzzerHarness`) unchanged.
+// Templating the book lets meta-tests inject a broken implementation without
+// adding virtual dispatch to production code.
 template <class Book = LimitOrderBook>
 class FuzzerHarnessT {
 public:
-    // Full-sweep FLOOR cadence. A sweep costs O(live orders) -- it re-walks
-    // every node ((i), (vi)) -- so a fixed interval drowns the fuzzer once the
-    // book is crowded (62k live made each sweep ~2M node visits; the isolated
-    // exhaustion run took 107s). T19: sweep every max(FLOOR, live_count_) ops
-    // instead -- audit period tracks audit cost, so audit overhead is a
-    // constant fraction of total work (amortized O(1) per op) in every
-    // regime. Small books keep the T18 cadence. Deterministic: the interval
-    // is a function of book state only, no extra rng draws.
+    // Scale full-sweep cadence with live count to keep audit cost amortized O(1).
     static constexpr std::uint64_t INVARIANT_FULL_SWEEP_FLOOR = 1024;
 
-    // Probe-length tripwire (invariant vii). Calibrated against the MAX, not
-    // the mean: the mean probe at load 0.5 is ~1.5, but (vii) samples chains
-    // millions of times over a ~60k-entry table, so it observes the longest
-    // chain -- which grows ~log n while the mean stays put. Measured healthy
-    // max at 95% pool occupancy (T19 exhaustion regime): 37. The original 32
-    // sat BELOW that and false-alarmed on a healthy book. 64 ~= 1.7x healthy
-    // max; a real pathology (identity hash, cluster runaway) probes in the
-    // hundreds, so the alarm still has an order of magnitude of signal.
+    // Healthy maximum was 37 at 95% pool occupancy; 64 leaves headroom while
+    // still catching runaway clustering.
     static constexpr std::size_t PROBE_LIMIT = 64;
 
-    // Deliberate-bad-input rate: 1-in-20 (~5%) of adds re-use a live id and
-    // 1-in-20 of cancels use a never-issued id. Bad input is fed DELIBERATELY
-    // so the expected outcome (reject, book untouched) is known in advance.
+    // One in twenty adds/cancels deliberately exercises a rejection path.
     static constexpr std::uint64_t BAD_INPUT_ONE_IN = 20;
 
-    // One weighted die roll owns this many consecutive ops (T19 block draw).
+    // One weighted die roll owns this many consecutive ops (block draw).
     static constexpr std::uint64_t PHASE_BLOCK_LEN = 1024;
 
-    // Boundary phase: standing population target AND the "recent" horizon --
-    // cancels victim only the last BOUNDARY_WINDOW slots of the ledger.
+    // Boundary phase cancels only from the recent tail of the ledger.
     static constexpr std::size_t BOUNDARY_WINDOW = 64;
 
-    // Exhaustion phase parks the pool here: within 5% of POOL_CAPACITY (spec),
-    // deliberately UNDER the forced-cancel ceiling so the phase's own else-
-    // branch does the cancelling, not the global guard.
+    // Exhaustion phase holds the pool near 95% occupancy.
     static constexpr std::size_t EXHAUST_TARGET = POOL_CAPACITY * 95 / 100;
 
-    // Churn phase: standing book built before pairing starts, so cancelling
-    // the freshly-installed best has a real previous best to scan down to.
+    // Churn phase keeps a base book under each temporary best price.
     static constexpr std::size_t CHURN_BASE = 64;
 
-    // One op's description: enough for the failure report, for the
-    // touched-state invariants (i', ii') to know where to look, and (T20)
-    // for the lockstep replay comparator. Public since T20.
+    // Concrete operation used by reports, replay, and touched-state checks.
     struct Op {
         const char*  kind;            // "add" | "dup-add" | "cancel" | "cancel-unknown"
         Side         side;
@@ -142,28 +102,15 @@ public:
         bool         verify_fields;   // fresh add: node fields must match op
     };
 
-    // T20 deterministic replay. Two harnesses from the same seed + weights are
-    // stepped in LOCKSTEP -- one op each per index, interleaved in this single
-    // thread (threads would inject the nondeterminism we're trying to prove
-    // absent). At each index the OP (the input) is compared field-by-field;
-    // the first mismatch stops the run and is reported. Only after the op
-    // sequences agree do we compare the final FINGERPRINT (the LOB state)
-    // once: op-equality proves the inputs are deterministic, the fingerprint
-    // proves the book is a pure function of them (catches a non-input
-    // dependence -- uninitialized read, address-dependent logic, clock leak --
-    // that op-equality is blind to). Lockstep keeps memory at O(1): we hold
-    // the two current ops, never a 320 MB trace of all 10M.
+    // Step two harnesses in lockstep, compare each generated operation, then
+    // compare canonical final states. Holding only the current pair keeps
+    // replay memory at O(1).
     static ReplayReport replay(std::uint64_t seed, std::uint64_t iters,
                                PhaseWeights weights = {}) {
         return lockstep(seed, seed, iters, weights);
     }
 
-    // The lockstep comparator, generalized to two seeds. replay() is the
-    // same-seed case (must match); a different-seed call is how we prove the
-    // detector can actually FIRE -- a comparator that can only ever return
-    // "match" is untested. Two distinct seeds diverge almost immediately
-    // (the iter-0 phase roll already draws differently), but coincidence at
-    // index 0 is possible, so callers assert "diverged somewhere", not "at 0".
+    // Different seeds exercise the comparator's divergence path.
     static ReplayReport lockstep(std::uint64_t seed_a, std::uint64_t seed_b,
                                  std::uint64_t iters, PhaseWeights weights = {}) {
         FuzzerHarnessT a(seed_a, weights);
@@ -176,8 +123,17 @@ public:
         for (; i < iters; ++i) {
             Op op_a{};
             Op op_b{};
-            a.step_iter(i, ra, op_a);
-            b.step_iter(i, rb, op_b);
+            const bool a_ok = a.step_iter(i, ra, op_a);
+            const bool b_ok = b.step_iter(i, rb, op_b);
+            if (!a_ok || !b_ok) {
+                rep.invariants_held = false;
+                rep.fail_iteration = i;
+                rep.failed_invariant = !a_ok ? ra.failed_invariant : rb.failed_invariant;
+                rep.ops_matched = ops_equal(op_a, op_b);
+                if (!rep.ops_matched) rep.first_divergence = i;
+                ++i;  // Include the failing operation in the executed count.
+                break;
+            }
             if (!ops_equal(op_a, op_b)) {
                 rep.ops_matched      = false;
                 rep.first_divergence = i;
@@ -201,7 +157,7 @@ public:
         : seed_(seed),
           rng_(seed),
           book_(std::make_unique<Book>()),
-          live_(POOL_CAPACITY),  // pre-sized ONCE; the fuzz loop never allocates
+          live_(POOL_CAPACITY),  // Pre-sized; the fuzz loop does not allocate.
           weights_(weights) {
         assert(weights.boundary + weights.exhaust + weights.churn +
                    weights.random == 100);
@@ -219,11 +175,7 @@ public:
         return r;
     }
 
-    // One fuzz iteration (T20 extraction): exactly run()'s old loop body, so
-    // a lockstep replay can interleave two harnesses op-by-op. `iter` is the
-    // global index (it drives the block phase rolls). Returns false once a
-    // failure is recorded in r; op_out describes the op either way
-    // (kind == nullptr -> "skipped": empty legal price range).
+    // Execute one operation so replay can interleave two harnesses.
     bool step_iter(std::uint64_t iter, FuzzResult& r, Op& op_out) {
         if (iter % PHASE_BLOCK_LEN == 0) {
             phase_             = roll_phase();
@@ -252,7 +204,7 @@ public:
         return true;
     }
 
-    // T20: capture the spec's "final LOB state" for bit-comparison.
+    // Capture a canonical final state for comparison.
     Fingerprint fingerprint() const {
         Fingerprint f{book_->best_bid_cached(), book_->best_ask_cached(),
                       book_->index_active_count(),
@@ -267,28 +219,15 @@ public:
         return f;
     }
 
-    // ---- T22 shrinker (delta-debugging) ------------------------------------
-    //
-    // KEY INSIGHT: you cannot shrink a SEED. Dropping an op shifts every
-    // `rng_() % live_count_` draw after it, so the generated trace is not
-    // stable under deletion. So we shrink the CONCRETE op trace: record the
-    // actual Op list, then replay that list DIRECTLY against a fresh book
-    // (replay_trace), bypassing generation entirely. Delta-debugging then
-    // drops ops and keeps any subset that still trips the SAME invariant.
-    //
-    // Returns the minimal reproducer (and dumps it to stderr). The PRD sketch
-    // typed this `void`; returning the trace lets the meta-test (T23) assert
-    // the <=16-op bound directly.
+    // Shrink the concrete trace rather than the seed: removing an operation
+    // changes later RNG draws. Keep subsets that reproduce the same invariant.
     static std::vector<Op> shrink(std::uint64_t seed,
                                   std::uint64_t failing_iteration,
                                   PhaseWeights weights = {}) {
         std::vector<Op> trace = record(seed, failing_iteration, weights);
         const char* want = replay_trace(trace);
         if (want == nullptr) {
-            // The concrete replay must reproduce what generation caught, or
-            // there is nothing honest to minimize. (Generation may catch a
-            // bug via a ledger-relative invariant like (v) that replay sees
-            // as its root-cause twin (ii') -- both fire on the same op.)
+            // A non-reproducing trace cannot be minimized safely.
             std::fprintf(stderr,
                          "SHRINK: concrete replay did not reproduce the "
                          "failure for seed=%llu iter=%llu\n",
@@ -301,9 +240,7 @@ public:
         return minimal;
     }
 
-    // Replay a CONCRETE op trace against a fresh book, returning the first
-    // invariant it trips (or nullptr if clean). Static entry point; the
-    // instance does the work so it can reuse check_level/check_full.
+    // Replay a concrete trace against a fresh book.
     static const char* replay_trace(const std::vector<Op>& trace) {
         FuzzerHarnessT h(0);  // fresh book; seed is unused -- no generation here
         return h.run_trace(trace);
@@ -314,10 +251,7 @@ private:
 
     std::uint64_t draw_below(std::uint64_t n) { return rng_() % n; }
 
-    // Weighted die, one roll per block. Cumulative walk over the weights:
-    // d in [0,20) -> boundary, [20,35) -> exhaust, [35,50) -> churn,
-    // [50,100) -> random (at the default 20/15/15/50). Draws from the same
-    // single rng stream as everything else -- determinism contract.
+    // One weighted phase selection per block.
     Phase roll_phase() {
         std::uint64_t d = draw_below(100);
         if (d < static_cast<std::uint64_t>(weights_.boundary)) {
@@ -348,13 +282,7 @@ private:
         }
     }
 
-    // Best-churn phase (T19): add at best_bid+1 / best_ask-1, then cancel
-    // that same id on the next op -- every pair installs a new best and
-    // immediately kills it, hammering the cache update and the scan-down
-    // path. The pair's victim needs no search: a fresh add always sits at
-    // the ledger tail. A 64-id base book is built first so the scan-down
-    // has a real previous best to land on; when the spread is too tight
-    // (best_bid+1 == best_ask) the op skips rather than cross. Pure phase.
+    // Install a temporary best price, then cancel it to exercise cache repair.
     const char* step_churn(Op& op, FuzzResult& r) {
         Book& book = *book_;
         if (churn_cancel_next_) {  // second half of a pair: kill our add
@@ -369,10 +297,7 @@ private:
         }
         const Side side = (rng_() & 1u) ? Side::Bid : Side::Ask;
         int px;
-        // Tight spread (best_bid+1 == best_ask) blocks the pair-add, and the
-        // book here is otherwise static -- skipping would stall the phase for
-        // the rest of the run. Relief valve: cancel a random victim instead;
-        // if it rested at a best, the spread reopens.
+        // If the spread is tight, cancel a resting order to reopen it.
         if (side == Side::Bid) {
             px = book.best_bid_cached() + 1;  // NO_BID=-1 widens to px 0
             if (px >= book.best_ask_cached()) {
@@ -389,12 +314,7 @@ private:
         return bad;
     }
 
-    // Exhaustion phase (T19): stateless oscillator -- live_count_ IS the
-    // state. Below TARGET it climbs (adds); the op that touches TARGET flips
-    // the condition and cancels, dropping to TARGET-1, so the threshold
-    // alternates add/cancel with no coin and no mode flag. Near-full pool =
-    // free list nearly dry (LIFO recycles the same few nodes) and the index
-    // at its highest load factor. Pure phase: no bad-input injection.
+    // Oscillate around EXHAUST_TARGET to stress a nearly full pool and index.
     const char* step_exhaust(Op& op, FuzzResult& r) {
         if (live_count_ < EXHAUST_TARGET) {
             return exec_add(op, r, /*inject_bad=*/false);
@@ -402,26 +322,17 @@ private:
         return exec_cancel_at(op, r, draw_below(live_count_));
     }
 
-    // Boundary phase (T19): build the ledger to BOUNDARY_WINDOW, then bounce
-    // off it -- every cancel victims an id added within the last ~W ops, so
-    // the book is hammered on YOUNG state (fresh hash cluster erases, unlink
-    // of just-linked nodes, LIFO pool recycling). The tail window stays fresh
-    // by construction: appends write at live_count_, and swap-and-pop only
-    // ever moves the tail element, itself a recent add. Pure phase: no
-    // bad-input injection (that belongs to the random phase).
+    // Cancel from the recent ledger tail to stress newly linked state.
     const char* step_boundary(Op& op, FuzzResult& r) {
         if (live_count_ < BOUNDARY_WINDOW) {
             return exec_add(op, r, /*inject_bad=*/false);
         }
-        // count >= W here, so the window subtraction cannot underflow; at
-        // POOL_CAPACITY this branch is the forced cancel.
+        // live_count_ is at least BOUNDARY_WINDOW here.
         const std::size_t pick = live_count_ - 1 - draw_below(BOUNDARY_WINDOW);
         return exec_cancel_at(op, r, pick);
     }
 
-    // The T18 uniform mix, unchanged. Coin: add vs cancel. Forced add when
-    // the ledger is empty (nothing to cancel); forced cancel when it's full
-    // (a fresh add would hit a legitimately dry pool and break "expect true").
+    // Uniform add/cancel mix, forced toward the valid operation at each boundary.
     const char* step_random(Op& op, FuzzResult& r) {
         const bool do_add =
             live_count_ == 0 ||
@@ -523,9 +434,7 @@ private:
             bb >= ba) {
             return "(iv) best_bid_cached >= best_ask_cached";
         }
-        // (v) counter form: three independent bookkeepers must agree -- the
-        // pool's acquired count, the index's active count, and the fuzzer's
-        // own ledger. The honest free-list walk lives in the full sweep.
+        // Pool occupancy, index size, and the external ledger must agree.
         if (book.pool().acquired_count() != live_count_) {
             return "(v) pool acquired_count != fuzzer live count";
         }
@@ -561,7 +470,7 @@ private:
                 return "(ii') cancelled/unknown id still resolves";
             }
         }
-        // (ii') plus one additional random live id sampled (spec).
+        // Sample one additional live id.
         if (live_count_ > 0) {
             const OrderId sample = live_[draw_below(live_count_)];
             const auto    found  = book.debug_find(sample);
@@ -598,7 +507,7 @@ private:
 
     const char* check_full() const {
         const Book& book = *book_;
-        // (iii) cache vs scan oracle, BOTH sides -- non-negotiable (spec).
+        // Cached and scanned best prices must agree on both sides.
         if (book.best_bid_cached() != book.best_bid_scan()) {
             return "(iii) best_bid_cached != scan_best(Bid)";
         }
@@ -629,7 +538,7 @@ private:
         if (!all_resting) {
             return "(vi) live id does not resolve to a resting node";
         }
-        // (v) walk form: the honest free-list audit the counters can't do.
+        // Audit the free list independently of the occupancy counters.
         if (book.pool().acquired_count() + book.pool().free_list_length() !=
             POOL_CAPACITY) {
             return "(v) acquired_count + free_list_length != POOL_CAPACITY";
@@ -637,7 +546,7 @@ private:
         return nullptr;
     }
 
-    // ---- T22 shrinker internals --------------------------------------------
+    // ---- shrinker internals --------------------------------------------
 
     // Re-run generation from the seed, capturing the concrete op at every
     // index through `upto` (inclusive). Same step_iter sequence as run(), so
@@ -776,7 +685,7 @@ private:
         return trace;
     }
 
-    // Human-readable failure report (spec): one line per surviving op.
+    // Print one line per operation in the minimized trace.
     static void dump(const std::vector<Op>& trace, const char* want) {
         std::fprintf(stderr, "SHRINK minimal=%zu ops invariant=\"%s\"\n",
                      trace.size(), want);
@@ -790,7 +699,7 @@ private:
         }
     }
 
-    // T20: op-sequence equality at one index -- the "identical op sequence"
+    // op-sequence equality at one index -- the "identical op sequence"
     // the replay contract checks. kind is a string literal, NULL on a skipped
     // op (empty legal price range); compare it null-safely so two skips match.
     static bool ops_equal(const Op& x, const Op& y) {
@@ -800,8 +709,7 @@ private:
                x.qty == y.qty && x.id == y.id;
     }
 
-    // Failure report (spec): seed, iteration, op, invariant name. stderr is
-    // fine here -- the failure path is allowed to be slow.
+    // Failure-path reporting may allocate and write to stderr.
     static void report(const FuzzResult& r, const Op& op) {
         std::fprintf(stderr,
                      "FUZZ FAILURE seed=%llu iter=%llu op=%s side=%s px=%d "
@@ -826,6 +734,5 @@ private:
     bool                            churn_cancel_next_ = false;
 };
 
-// The production harness: every existing caller (gtest, hft_fuzz, T20 replay)
-// uses this name unchanged. T23 instantiates FuzzerHarnessT<BuggyLOB> directly.
+// Default harness for the production book.
 using FuzzerHarness = FuzzerHarnessT<LimitOrderBook>;

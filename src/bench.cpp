@@ -1,8 +1,4 @@
-// hft-engine-mvp — Google Benchmark entry point.
-//
-// BM_Noop (T06) proves the target links. BM_LobAddCancelChurn (T12) is the
-// wall-clock extrapolation workload; the real relative benchmarks (T25/T26)
-// will use the virtual-counter harness, not this.
+// Google Benchmark workloads for the limit-order book.
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
@@ -19,8 +15,7 @@ static void BM_Noop(benchmark::State& state) {
 }
 BENCHMARK(BM_Noop);
 
-// Deterministic, allocation-free PRNG for the driver (same family the T18
-// fuzzer will use). Not for statistics -- just cheap op-mix decisions.
+// Deterministic, allocation-free PRNG for workload selection.
 static inline std::uint32_t xorshift32(std::uint32_t& s) {
     s ^= s << 13;
     s ^= s >> 17;
@@ -28,7 +23,7 @@ static inline std::uint32_t xorshift32(std::uint32_t& s) {
     return s;
 }
 
-// T12: steady-state add/cancel churn through the whole hot path (pool +
+// Steady-state add/cancel churn through the whole hot path (pool +
 // index + level + mirror + cache). Bids land in [100,499], asks in
 // [524,923]: the spread never closes, so no op exits early through the
 // crossing reject -- every add pays full price. Live ids sit in a
@@ -67,7 +62,6 @@ static void BM_LobAddCancelChurn(benchmark::State& state) {
     }
     state.SetItemsProcessed(state.iterations());
 }
-// 1M ops exactly, per the T12 protocol (extrapolation = measured rate x 100M).
 BENCHMARK(BM_LobAddCancelChurn)->Iterations(1'000'000);
 
 BENCHMARK_MAIN();

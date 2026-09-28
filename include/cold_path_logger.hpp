@@ -1,10 +1,4 @@
-// hft-engine-mvp — ColdPathLogger (T15, cold side).
-//
-// Drains the log ring and turns fixed-size numeric LogMessages back into
-// human-readable text. This runs on the logger thread (wired + core-pinned in
-// T16), NEVER on the hot path — so formatting, heap, snprintf, and stderr I/O
-// are all allowed here. That asymmetry is the entire point of the slowpath
-// split: the hot path enqueues raw numbers; the cold path pays for the text.
+// Formats numeric LogMessages on the logger thread.
 #pragma once
 
 #include <cstdint>
@@ -12,27 +6,26 @@
 #include <string>
 
 #include "log_message.hpp"
+#include "types.hpp"
 
-// Tag vocabulary shared across the ring: the hot-path producer stamps it on the
-// LogMessage, the cold renderer decodes it. First consumer is SequenceTracker
-// (wired in T16): a gap or a dropped duplicate.
 enum class LogTag : std::uint16_t {
     SeqGap       = 1,  // a(=expected_seq) .. b(=received seq): missed window
     SeqDuplicate = 2,  // a(=expected_seq), b(=received dup seq)
-    // T17 stats snapshot (bit-packed, all fields bounded & small):
+    // stats snapshot (bit-packed, all fields bounded & small):
     //   a = ops/sec
     //   b = best_bid (low int32) | best_ask (high int32)  -- signed, -1 survives
     //   c = pool occupancy (21b) | active (21b<<21) | max_probe (21b<<42)
     Stats        = 3,
-    // T17 shutdown summary (unbounded counters -> NOT packed; two messages).
+    // shutdown summary (unbounded counters -> NOT packed; two messages).
     //   _pad selects the half: 0 => a=rejected, b=drops, c=gaps
-    //                          1 => a=dups,     b=max_probe
+    //                          1 => a=dups,     b=max_probe, c=peak_pool
     Summary      = 4,
+    // terminal book failure: a=result, b=event sequence, c=order ID
+    BookApplyFailure = 5,
 };
 
 class ColdPathLogger {
 public:
-    // Render one message to a human-readable line from its tag + numbers only.
     std::string render(const LogMessage& m);
 };
 
@@ -52,7 +45,7 @@ inline std::string ColdPathLogger::render(const LogMessage& m) {
                           static_cast<unsigned long long>(m.b));
             break;
         case LogTag::Stats: {
-            // Inverse of the hot-path packing (engine.hpp T2): undo each shift.
+            // Inverse of the packing in Engine::run.
             const int bid = static_cast<std::int32_t>(m.b);
             const int ask = static_cast<std::int32_t>(m.b >> 32);
             const std::uint64_t occ = m.c & 0x1FFFFFull;
@@ -76,10 +69,18 @@ inline std::string ColdPathLogger::render(const LogMessage& m) {
                               static_cast<unsigned long long>(m.c));
             } else {
                 std::snprintf(buf, sizeof(buf),
-                              "SUMMARY dups=%llu max_probe=%llu",
+                              "SUMMARY dups=%llu max_probe=%llu peak_pool=%llu",
                               static_cast<unsigned long long>(m.a),
-                              static_cast<unsigned long long>(m.b));
+                              static_cast<unsigned long long>(m.b),
+                              static_cast<unsigned long long>(m.c));
             }
+            break;
+        case LogTag::BookApplyFailure:
+            std::snprintf(buf, sizeof(buf),
+                          "BOOK_APPLY_FAILURE reason=%s seq=%llu order_id=%llu",
+                          book_update_result_name(static_cast<BookUpdateResult>(m.a)),
+                          static_cast<unsigned long long>(m.b),
+                          static_cast<unsigned long long>(m.c));
             break;
         default:
             std::snprintf(buf, sizeof(buf),

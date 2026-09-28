@@ -1,11 +1,8 @@
-// hft-engine-mvp — Day 1 single-thread self-test for SPSCRingBuffer.
-//
-// Build:  g++ -O3 -march=native -std=c++20 main.cpp -o hft_main
+// Single-threaded SPSC ring smoke test.
 #include "spsc_ring.hpp"
 
 #include <cstdio>
 
-// Single-thread self-test: push until full, pop until empty, check FIFO order.
 int main() {
     SPSCRingBuffer<int, 4> ring;  // capacity = 4 slots
     int failures = 0;
@@ -23,6 +20,6 @@ int main() {
     int out = -1;
     if (ring.pop(out)) { std::printf("FAIL: pop from empty ring should fail\n"); ++failures; }
 
-    if (failures == 0) std::printf("T03 OK: single-thread push/pop round-trip correct\n");
+    if (failures == 0) std::printf("OK: single-thread push/pop round-trip correct\n");
     return failures == 0 ? 0 : 1;
 }

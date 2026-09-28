@@ -3,19 +3,18 @@
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)
 ![Build](https://img.shields.io/badge/build-CMake-064F8C.svg)
 ![Tests](https://img.shields.io/badge/tests-GoogleTest-green.svg)
-![ThreadSanitizer](https://img.shields.io/badge/ThreadSanitizer-clean-brightgreen.svg)
 
-A small, Disruptor-inspired trading engine I'm building to get hands-on with low-latency
-C++20 — lock-free concurrency, cache-conscious data structures, and deterministic testing.
-It runs entirely on synthetic, in-process market data; there's no real exchange
-connectivity. The interesting part is the systems engineering, not the trading.
+A C++20 event-processing engine for synthetic market data, with a three-thread
+pipeline, two SPSC rings, a single-owner limit order book, and off-path logging.
+
+There is no exchange connection or trade matching. The project is about the infrastructure:
+memory ownership, concurrency, predictable allocation, testing, and measurement.
 
 ## Architecture
 
-Three threads connected by two lock-free single-producer/single-consumer (SPSC) rings.
-The market-data simulator publishes events into the first ring; the order-book owner is
-the sole consumer of that ring and the sole producer into the log ring; the cold-path
-logger drains the second ring and does all formatting/I/O off the hot path.
+The simulator publishes events to the first SPSC ring. One thread owns and updates the
+order book, then publishes log records to the second ring. The logger handles formatting
+and I/O outside the hot path.
 
 ```
                   events ring                       log ring
@@ -29,17 +28,20 @@ logger drains the second ring and does all formatting/I/O off the hot path.
 
 | Component | What it does |
 |-----------|--------------|
-| **SPSC ring buffer** | Header-only bounded lock-free queue. Acquire/release publication, monotonic sequence counters, cache-line padding to kill false sharing, cached peer position to avoid a cross-core load per op. |
-| **Limit order book** | Single-thread-owned. Fixed-capacity bid/ask levels, an open-addressed order index with backward-shift deletion, cached best bid/ask. No matching — crossing orders are rejected. |
-| **Market-data simulator** | Generates fixed-size synthetic events into the events ring. |
+| **SPSC ring buffer** | Bounded lock-free queue using acquire/release publication, monotonic sequence counters, cache-line padding, and cached peer positions. |
+| **Limit order book** | Fixed-capacity bid/ask levels, an open-addressed order index, and cached best prices. One thread owns all mutations. |
+| **Market-data simulator** | Produces fixed-size synthetic add and cancel events. |
 | **Sequence handling** | Supports deterministic event replay. Duplicate events are dropped, and a sequence gap stops the run. |
-| **Cold-path logger** | Hands fixed-size log records off the hot path; formatting happens on its own thread. |
-| **Fuzzer + benchmarks** | Seeded, deterministic fuzzing with replay, plus relative microbenchmarks. |
+| **Cold-path logger** | Moves formatting and I/O off the book-update path. |
+| **Fuzzer + benchmarks** | Deterministic fuzz/replay tests and focused microbenchmarks. |
+
+The acquire/release argument and shutdown protocol are documented in
+[memory-ordering notes](docs/memory-ordering.md).
 
 ### Order-book internals
 
-The book is single-threaded by design — all concurrency lives at the ring boundaries — so
-its internals are free to be tightly coupled for cache locality:
+Only the book-owner thread mutates the order book. Concurrency stops at the ring boundary,
+so the book itself does not need locks.
 
 ```
  LimitOrderBook  (single-thread-owned)
@@ -68,62 +70,87 @@ its internals are free to be tightly coupled for cache locality:
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-`OrderPool` hands out `OrderNode`s from a preallocated array via an intrusive free-list.
-`OrderIndex` is a custom open-addressed map (no `std::unordered_map`, no `std::hash`) using
-Knuth backward-shift deletion so clusters stay contiguous and every lookup terminates.
-`PriceLevel`s are intrusive doubly-linked FIFOs over pool-owned nodes. `best_bid_`/`best_ask_`
-are cached; `scan_best(Side)` is a validation/benchmark helper that rebuilds the answer from
-the level arrays — it is **not** on the production hot path.
+`OrderPool` allocates nodes from a preallocated array and recycles them through an intrusive
+free list. `OrderIndex` is an open-addressed ID-to-node map with backward-shift deletion.
+
+Each price level is an intrusive FIFO of pool-owned nodes. Best bid and ask are cached.
+`scan_best(Side)` recomputes them for validation and benchmarks; it is not used in the hot
+path.
+
+Rejected book updates stop the engine with a specific `BookUpdateResult`, event
+sequence, and order ID. `events_received` includes the failed event;
+`events_applied` counts only successful mutations. Later queued events are
+abandoned after a failure. The simulator uses disjoint bid/ask price bands and
+a bounded live-ID ledger so normal generated adds and cancels are applicable.
 
 ## Build & run
 
-Fresh clone → one `cmake` configure → one build. No system packages required (see
-Dependencies):
+Build the project and run its main correctness checks:
 
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
-cmake --build build -j
+git clone https://github.com/kelvinlee200113/hft-engine-mvp.git
+cd hft-engine-mvp
+./build.sh
 ```
 
-This produces four binaries:
+This configures a Release build, compiles the binaries, runs the test suite and
+smoke test, and finishes with a deterministic 100,000-operation fuzz run.
+Successful completion prints `ALL GREEN`. Binaries are written to `build-gcc/`
+when the script selects `g++-15`, or `build/` otherwise.
+
+To exercise the three-thread pipeline and its failure handling directly after
+building with `g++-15`:
+
+```bash
+./build-gcc/hft_test --gtest_filter='Engine.*'
+```
+
+Use `./build/hft_test` instead when the build directory is `build/`.
+`hft_main` is only a queue smoke test; the engine is exercised by the test suite
+and latency driver.
+
+### Binaries
 
 | Binary | What it does |
 |--------|--------------|
-| `./build/hft_main`  | Single-thread SPSC ring self-test (push-till-full / pop-till-empty FIFO check) — the smallest smoke test. |
-| `./build/hft_test`  | GoogleTest suite — book invariants, ring memory-ordering oracle, the 3-thread `Engine` pipeline, and technique-equivalence tests. |
-| `./build/hft_bench` | Google Benchmark microbenchmarks (e.g. book add/cancel churn). |
-| `./build/hft_fuzz`  | Seeded, deterministic fuzz / replay harness for the order book. |
+| `hft_main` | Small SPSC smoke test. |
+| `hft_test` | GoogleTest suite for the rings, book, engine, shutdown, and benchmark equivalence. |
+| `hft_fuzz` | Deterministic order-book fuzz and replay harness. |
+| `hft_bench` | Book add/cancel microbenchmarks. |
+| `hft_bench_meta` | Virtual-counter metadata and timer checks. |
+| `hft_bench_tech` | Isolated optimization comparisons. |
+| `hft_bench_latency` | Free-run calibration and paced tick-to-book latency. |
 
-Three additional benchmark drivers back the results tables below: `./build/hft_bench_meta`
-(prints the live virtual-counter timer header from the hardware registers),
-`./build/hft_bench_tech` (the six relative technique benchmarks), and
-`./build/hft_bench_latency` (free-run calibration + the paced tail-latency ladder).
-Regenerate the numbers in `bench_results.md` from these binaries; they are never hand-edited.
-
-Or the one-liner helper: `bash b.sh` for the fast loop, `bash b.sh tsan` to add the
-ThreadSanitizer gate.
+Current source hashes, Release/TSAN checks, and new Docker measurements are in
+[the September 9 verification record](docs/verification-2026-09-09.md).
+Historical benchmark notes live in `bench_results.md`.
 
 ### Dependencies
 
-GoogleTest and Google Benchmark are fetched and pinned by CMake
-(`FetchContent`, `googletest v1.14.0` / `benchmark v1.8.3`), so a fresh clone builds with
-no system packages — CMake downloads and compiles them into `build/`. The first configure
-needs the network and is slower; every build after is cached.
+The project requires Git, CMake 3.20 or later, and GCC with C++20 support.
+On macOS, `build.sh` uses
+Homebrew's `g++-15`; on Linux, it uses `g++`. CMake fetches pinned versions of GoogleTest
+1.14.0 and Google Benchmark 1.8.3 during the first configure, which requires network access.
 
 ### ThreadSanitizer gate
 
-TSAN is the correctness oracle for the ring's memory ordering — functional asserts can't
-catch a missing acquire/release, but TSAN can:
+On Linux, ThreadSanitizer checks the concurrent tests for data races. It supports the memory-ordering
+argument but does not replace it.
 
 ```bash
-cmake -B build-tsan -DENABLE_TSAN=ON -DCMAKE_CXX_COMPILER=g++
-cmake --build build-tsan -j
-./build-tsan/hft_test                          # ordering gate (1M MT stress)
-SPSC_MT_ITERS=10000000 ./build-tsan/hft_test   # heavy 10M gate
-./build-tsan/hft_fuzz --iters=10000000         # 10M fuzz gate
+./build.sh tsan
 ```
 
+The TSAN path runs the test suite with a 10-million-iteration SPSC stress test, followed
+by a 10-million-operation fuzz run.
+
 ## Results
+
+> Historical measurements below predate the September 2026 correctness repairs.
+> The simulator and book-failure accounting changed; throughput and latency
+> require remeasurement. The prefetch bounds were also repaired. These tables
+> are retained as historical evidence, not current-revision performance claims.
+
 
 Six relative microbenchmarks, each isolating one mechanical-sympathy technique. Each row
 declares its **timing mode** and a speedup with bootstrap 95% CI (quoted only when the
@@ -141,69 +168,74 @@ one variant per technique in `include/bench_techniques.hpp`, driver
 | (e) NEON: scalar → `vcgtq_s32` | batch-aggregate | 82 | 82 | no measurable impact in this VM environment (borderline) |
 | (f) cached-position under contention: off → on | batch-aggregate (2-thread) | 42.7 | 3.11 | **13.7× (CI 13.4–14.1)** |
 
-The headline result is **(f)**: caching the consumer/producer's last-known peer position
-turns a cross-core acquire-load on every push/pop into a load paid only on a cache miss —
+In this historical run, **(f)** measured caching the consumer/producer's last-known peer position,
+which replaces a cross-core acquire-load on every push/pop with a refresh on apparent full/empty —
 ~13.7× under pinned contention. (c), (d), and (e) show no measurable impact — the M4 branch
 predictor, hardware prefetcher, and `g++ -O3 -march=native` auto-vectorizer already capture
 what those hand-techniques would add. Full methodology, per-technique notes, and
 equivalence-test references are in `bench_results.md`.
 
-### Tail latency (tick-to-book, paced load)
+### Historical tail latency (remeasurement pending)
 
 End-to-end hot-path latency — intended send time on the producer thread → book-apply
 complete on the book-owner thread — measured under paced load with
 **coordinated-omission-aware timestamping**: each event is stamped with its *intended*
 send time (`start + i/rate`), never its actual push time, so producer backlog counts
-against latency instead of being silently omitted. Offered rates are 25/50/80% of a max
-sustainable throughput measured by a calibration pass in the same driver run
-(`./build/hft_bench_latency`, which regenerates this table).
+against latency instead of being silently omitted. Offered rates are 25/50/80% of the
+median instrumented throughput measured by five calibration passes in the same driver run
+(`./build.sh latency` on Linux ARM64 prints a new table for review).
+The driver requires successful CPU affinity on CPUs 0/1/2 and accepts a run only
+when every offered event was successfully applied exactly once. The historical
+table below used a weaker received-event check.
 
-| Offered load | Rate (events/s) | Samples | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
-|---|---|---|---|---|---|---|
-| 25% | 6,135,744 | 4,000,000 | 83 | 33,292 | 57,792 | 321,833 |
-| 50% | 12,271,488 | 4,000,000 | 83 | 37,292 | 62,542 | 103,042 |
-| 80% | 19,634,381 | 4,000,000 | 125 | 186,708 | 322,375 | 362,417 |
+| Throughput mode | Median rate |
+|---|---:|
+| Free-run pipeline, latency recording off | **55,788,913 events/s** |
+| Instrumented pipeline, latency recording on | **21,437,122 events/s** |
+
+Each latency percentile below is the median of three lossless runs at the same rate;
+`max` is the worst observed sample across those runs.
+
+| Offered load | Rate (events/s) | Runs | Samples/run | p50 (ns) | p99 (ns) | p99.9 (ns) | max (ns) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 25% | 5,359,280 | 3 | 4,000,000 | 83 | 23,042 | 53,167 | 276,458 |
+| 50% | 10,718,561 | 3 | 4,000,000 | 83 | 25,917 | 54,208 | 306,500 |
+| 80% | 17,149,697 | 3 | 4,000,000 | 83 | 33,958 | 122,583 | 401,250 |
 
 These are VM-physical numbers (UTM Ubuntu arm64 on Apple M4) — the claims made from them
 are shape-based only. The median is flat at ~2–3 timer ticks at every load — below the
 timer's 208 ns resolution floor, i.e. "unresolvably small: the consumer keeps up and
-queueing never reaches the median" — while p99 rises monotonically with offered load in
-every observed run: load shows up in the tail first. The 80% rung sits near the queueing
-knee, so its tail is set by how long a VM scheduling hiccup takes to drain and varies
-run to run (p99.9 observed from ~0.3 ms to ~5.6 ms); max is order-of-magnitude only.
+queueing never reaches the median" — while median p99 rises from 23 to 34 microseconds
+across the load ladder. Individual runs remain sensitive to VM scheduling, so the tail
+numbers describe this environment rather than bare-metal performance.
 Per-hop percentiles are deliberately not quoted (the book apply alone is ~14 ns/op, far
 below the floor). Methodology, calibration numbers, and the probe-effect disclosure —
-the per-event measurement costs ~59% of free-run throughput, measured, not assumed —
+the per-event measurement retains ~38% of free-run throughput, measured, not assumed —
 are in `bench_results.md`.
 
-**Why busy-spin threads and not async/coroutines?** The hot path is three pinned threads
-that spin on lock-free rings — a deliberate scope decision, not a gap. This pipeline has
-exactly two hand-offs, each strictly single-producer/single-consumer, and the goal is
-minimum, predictable per-event latency: busy-spinning on a ring keeps the consumer's next
-datum one cache-line handoff away, with no scheduler, no suspension point, and no frame
-allocation on the path. Coroutines (or an async runtime) earn their keep in the opposite
-regime — many concurrent, mostly-idle connections where occupying a core per connection is
-wasteful and microseconds of wake-up latency are acceptable. In a fuller system that is
-the order-entry/gateway edge (thousands of latency-tolerant sessions multiplexed onto few
-threads), which would feed this engine's rings from outside; it is not the tick-to-book
-path itself.
+**Why busy-spin instead of async/coroutines on the hot path?** The producer and book-owner
+threads spin on their SPSC handoff to minimize wake-up latency. The cold logger is different:
+it backs off with a 50-microsecond sleep when idle because it is not latency-critical. On
+Linux, all three threads attempt best-effort CPU affinity; correctness does not depend on
+pinning succeeding. Coroutines or an async runtime would be a better fit at a future
+connection-heavy gateway edge, not in this fixed three-thread in-process pipeline.
 
 ## Status
 
 | | |
 |---|---|
-| ✅ | SPSC ring — built, optimized, unit + 1P/1C stress tests, ThreadSanitizer-clean |
+| ✅ | SPSC ring — built, optimized, unit-tested, and exercised by 1P/1C stress tests |
 | ✅ | CMake + GoogleTest / Google Benchmark toolchain |
 | ✅ | Limit order book — add/cancel, cached best bid/ask, crossing rejection; zero heap allocation on the hot path |
-| ✅ | Market-data simulator, cold-path logger, 3-thread engine with CPU pinning |
+| ✅ | Market-data simulator, cold-path logger, 3-thread engine with best-effort Linux CPU affinity |
 | ✅ | Deterministic fuzzer + replay; relative technique benchmarks (table above) |
-| ✅ | Tick-to-book tail latency under paced load, coordinated-omission-aware (table above) |
+| | Tick-to-book measurement implemented; historical results await remeasurement after correctness repairs |
 
-A **100M-op deterministic fuzz run** completed clean under TSAN-validated invariants
-(every invariant held, `crossing_rejects=0`). The 100M count was
-fixed by a pre-committed wall-clock ladder: a measured 1M-op churn ran at ~14 ns/op on the
-build VM, extrapolating 100M ops to ~1.4 s book-only — far under the 8-hour ladder threshold
-(details in `bench_results.md`).
+A **100M-operation non-TSAN deterministic fuzz run** completed clean
+(every invariant held, `crossing_rejects=0`). A measured 1M-operation churn ran at
+~14 ns/op on the build VM, extrapolating 100M book operations to ~1.4 seconds before
+fuzz-oracle overhead. Separate TSAN runs exercise the concurrent pipeline and fuzzer at
+lower iteration counts. Details are in `bench_results.md`.
 
 ## Scope
 

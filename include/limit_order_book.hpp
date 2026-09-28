@@ -1,13 +1,7 @@
-// hft-engine-mvp — LimitOrderBook (T10)
-//
-// The single-threaded book: composes OrderPool (T07) + PriceLevel[] (T08) +
-// OrderIndex (T09) behind add/cancel, with an incrementally-maintained best
-// bid/ask cache. Direct-indexed price axis: index 0 = lowest price. One thread
-// owns the book by design; concurrency lives at the SPSC ring boundaries.
-//
+// Single-thread-owned, fixed-capacity limit order book.
+// Price levels are direct-indexed; best bid and ask are maintained incrementally.
 #pragma once
 
-#include <cassert>
 #include <cstdint>
 #include <optional>
 
@@ -20,110 +14,99 @@ class LimitOrderBook {
 public:
     static constexpr int MAX_LEVELS = 1024;
 
-    // Empty-book sentinels sit on the LOSING side of each side's comparison:
-    // any real index beats NO_BID in `>`, beats NO_ASK in `<` -- so the
-    // empty-book case needs no branch of its own. Signed int is forced: -1
-    // in a size_t would wrap and poison every comparison.
+    // Sentinels sit outside the valid price range and lose their comparisons.
     static constexpr int NO_BID = -1;
     static constexpr int NO_ASK = MAX_LEVELS;
 
-    // Largest single-order quantity the simulator/fuzzer will generate.
-    // Worst case every pool node rests on ONE level at QTY_MAX; the assert
-    // proves at compile time that the int32 level sums cannot overflow.
+    // Bound the worst-case per-level total to int32_t.
     static constexpr std::int32_t QTY_MAX = 1000;
     static_assert(POOL_CAPACITY * QTY_MAX < INT32_MAX,
                   "worst-case one-level qty sum must fit int32_t");
 
-    // ---- hot path (user-dictated bodies) ----
-
-    // Pipeline order is the unwind story: index_.insert IS the duplicate
-    // check, and it runs before any level/cache mutation -- so the only
-    // cleanup a duplicate needs is releasing the just-acquired node.
+    // A duplicate is detected before level or best-price state changes.
     [[gnu::always_inline]] bool add_order(Side side, int price_idx,
                                           std::int32_t qty, OrderId id) {
-        assert(0 <= price_idx && price_idx < MAX_LEVELS);
-#ifdef NDEBUG
-        // Release twin of the assert (spec's __builtin_assume is clang-only;
-        // this is the GCC idiom): hands the optimizer the same range fact.
-        if (!(0 <= price_idx && price_idx < MAX_LEVELS)) __builtin_unreachable();
-#endif
-        // Crossing = would match, and matching is out of scope (CONTEXT.md).
-        // Reject BEFORE acquiring: the unwind is nothing. Sentinels make the
-        // empty-other-side case fall out free: no bid reaches NO_ASK=1024,
-        // no ask reaches NO_BID=-1.
+        return add_order_result(side, price_idx, qty, id) == BookUpdateResult::Applied;
+    }
+
+    BookUpdateResult add_order_result(Side side, int price_idx,
+                                       std::int32_t qty, OrderId id) {
+        if ((side != Side::Bid && side != Side::Ask) || price_idx < 0 ||
+            price_idx >= MAX_LEVELS || qty < 1 || qty > QTY_MAX) {
+            return BookUpdateResult::InvalidInput;
+        }
+        // Matching is out of scope, so reject crossing orders before allocation.
         if (side == Side::Bid ? price_idx >= best_ask_cache_
                               : price_idx <= best_bid_cache_) {
             ++rejected_crossings_;
-            return false;
+            return BookUpdateResult::CrossingUnsupported;
         }
+        // A dry pool is a capacity failure, not a policy rejection: the book can
+        // no longer track this order at all. Counted separately so the caller can
+        // tell "refused on purpose" from "ran out of room".
         OrderNode* node = pool_.acquire();
         if (node == nullptr) {
-            return false;  // pool exhausted -- explicit reject, no silent loss
+            // Preserve duplicate attribution even when no spare node exists.
+            if (index_.find(id).has_value()) {
+                ++dup_id_rejects_;
+                return BookUpdateResult::DuplicateOrderId;
+            }
+            ++pool_exhausted_rejects_;
+            return BookUpdateResult::PoolExhausted;
         }
         node->id        = id;
         node->qty       = qty;
-        node->price_idx = price_idx;  // the node carries what its teardown needs
+        node->price_idx = price_idx;
         node->side      = side;
         if (!index_.insert(id, node)) {
-            pool_.release(node);  // duplicate id -- one-step unwind
-            return false;
+            pool_.release(node);
+            ++dup_id_rejects_;
+            return BookUpdateResult::DuplicateOrderId;
         }
         PriceLevel& level =
             (side == Side::Bid ? bid_levels_ : ask_levels_)[price_idx];
         level.push_back(node);
-        (side == Side::Bid ? bid_qty_ : ask_qty_)[price_idx] += qty;  // mirror sync
-        // A new order can only IMPROVE the best; sentinels lose automatically.
+        (side == Side::Bid ? bid_qty_ : ask_qty_)[price_idx] += qty;
+        // A new order can only improve the current best price.
         if (side == Side::Bid) {
             if (price_idx > best_bid_cache_) best_bid_cache_ = price_idx;
         } else {
             if (price_idx < best_ask_cache_) best_ask_cache_ = price_idx;
         }
-        return true;
+        return BookUpdateResult::Applied;
     }
 
-    // find -> erase -> level remove -> release -> cache repair. The node's
-    // fields are copied to locals BEFORE release: once released, that memory
-    // belongs to the free list. Cache repair runs AFTER the level removal --
-    // its trigger is "the cached-best level is now empty", which cannot be
-    // observed before the node leaves the level.
+    // Copy node state before returning it to the pool, then repair best price.
     [[gnu::always_inline]] bool cancel_order(OrderId id) {
         auto found = index_.find(id);
         if (!found.has_value()) {
-            return false;  // unknown id -- explicit reject, no silent loss
+            return false;
         }
         OrderNode* node = *found;
         index_.erase(id);
-        const Side side      = node->side;       // locals: node dies at release
+        const Side side      = node->side;
         const int  price_idx = node->price_idx;
         PriceLevel& level =
             (side == Side::Bid ? bid_levels_ : ask_levels_)[price_idx];
         level.remove(node);
-        // Mirror sync BEFORE release: after release the node belongs to the
-        // free list and node->qty is unreadable (use-after-free).
+        // Read quantity before release returns the node to the free list.
         (side == Side::Bid ? bid_qty_ : ask_qty_)[price_idx] -= node->qty;
         pool_.release(node);
-        // Repair only if the cancelled order's level WAS the best and is now
-        // empty. Walk inward from the stale index; falling off the end lands
-        // exactly on the sentinel (-1 / MAX_LEVELS) -- no special case.
-        // The sentinel exclusion (cache != NO_*) is logically redundant -- a
-        // node's price_idx is always a real level -- but the compiler cannot
-        // see that invariant across the pool store/load: without it, GCC's
-        // range analysis proves a path indexing levels[-1] / levels[1024]
-        // (-Werror=array-bounds). One predictable compare buys a provably
-        // in-bounds subscript.
+        // Rescan only when cancellation emptied the cached-best level. Explicit
+        // sentinel checks keep GCC's range analysis from considering -1 or 1024.
         if (side == Side::Bid) {
             if (best_bid_cache_ != NO_BID && price_idx == best_bid_cache_ &&
                 bid_levels_[price_idx].empty()) {
                 int i = best_bid_cache_ - 1;
                 while (i >= 0 && bid_levels_[i].empty()) --i;
-                best_bid_cache_ = i;  // i == -1 == NO_BID when the side ran dry
+                best_bid_cache_ = i;
             }
         } else {
             if (best_ask_cache_ != NO_ASK && price_idx == best_ask_cache_ &&
                 ask_levels_[price_idx].empty()) {
                 int i = best_ask_cache_ + 1;
                 while (i < MAX_LEVELS && ask_levels_[i].empty()) ++i;
-                best_ask_cache_ = i;  // i == MAX_LEVELS == NO_ASK when dry
+                best_ask_cache_ = i;
             }
         }
         return true;
@@ -136,10 +119,14 @@ public:
     // How many adds bounced off the crossing check since construction.
     std::size_t rejected_crossings() const { return rejected_crossings_; }
 
-    // ---- benchmark/oracle only -- NEVER in the production update flow ----
-    // Brute-force truth over the dense mirror: bids walk down from the top
-    // (best bid = MAX non-empty), asks walk up from 0 (best ask = MIN).
-    // Finding nothing lands on the side's sentinel.
+    // Adds dropped because the pool had no free node. Nonzero means the book
+    // has stopped tracking new orders and no longer mirrors the feed.
+    std::size_t pool_exhausted_rejects() const { return pool_exhausted_rejects_; }
+
+    // Adds rejected because the id was already live in the index.
+    std::size_t dup_id_rejects() const { return dup_id_rejects_; }
+
+    // Brute-force reference implementation for benchmarks and invariants.
     int scan_best(Side side) const {
         if (side == Side::Bid) {
             for (int i = MAX_LEVELS - 1; i >= 0; --i) {
@@ -155,9 +142,7 @@ public:
     int best_bid_scan() const { return scan_best(Side::Bid); }
     int best_ask_scan() const { return scan_best(Side::Ask); }
 
-    // T18 fuzzer oracle accessors: read-only views into the composed parts so
-    // the invariant checks can cross-examine them. None of these appear in
-    // the production update flow.
+    // Read-only hooks for tests and invariant checks.
     const PriceLevel& level(Side side, int price_idx) const {
         return (side == Side::Bid ? bid_levels_ : ask_levels_)[price_idx];
     }
@@ -178,31 +163,27 @@ public:
         return index_.for_each_live(static_cast<Fn&&>(fn));
     }
 
-    // Benchmark setup: pre-faults/warms both side arrays and mirrors so the
-    // first measured op doesn't pay cold-page costs. volatile sink defeats
-    // dead-read elimination.
+    // Warm both sides before measurement; volatile prevents dead-read removal.
     void warmup() const {
         volatile std::int32_t sink = 0;
         for (int i = 0; i < MAX_LEVELS; ++i) {
-            sink += bid_levels_[i].total_qty();  // one cache line per level
-            sink += ask_levels_[i].total_qty();
-            sink += bid_qty_[i] + ask_qty_[i];
+            sink = sink + bid_levels_[i].total_qty();  // one cache line per level
+            sink = sink + ask_levels_[i].total_qty();
+            sink = sink + bid_qty_[i] + ask_qty_[i];
         }
     }
 
 private:
     OrderPool                       pool_;
-    OrderIndex<POOL_CAPACITY * 2>   index_;   // load factor <= 0.5 (T09)
+    OrderIndex<POOL_CAPACITY * 2>   index_;   // Load factor <= 0.5.
     PriceLevel bid_levels_[MAX_LEVELS];       // direct-indexed by price
     PriceLevel ask_levels_[MAX_LEVELS];
-    // ADR-0001 dense mirrors: same per-level sums the PriceLevels carry, but
-    // contiguous (4 KB/side, 32 lines) instead of embedded at stride 128
-    // (128 KB/side, 1 lane per 2 lines, SIMD-dead). Scans read HERE; the
-    // levels' own counters still serve empty(). Synced by exactly two stores:
-    // add_order += and cancel_order -=.
+    // Dense mirrors make scans contiguous while PriceLevel retains its own sum.
     std::int32_t bid_qty_[MAX_LEVELS] = {};
     std::int32_t ask_qty_[MAX_LEVELS] = {};
     int best_bid_cache_ = NO_BID;             // max non-empty bid index
     int best_ask_cache_ = NO_ASK;             // min non-empty ask index
     std::size_t rejected_crossings_ = 0;      // crossing rejects since construction
+    std::size_t pool_exhausted_rejects_ = 0;  // adds dropped on a dry pool
+    std::size_t dup_id_rejects_ = 0;          // adds rejected on a duplicate id
 };

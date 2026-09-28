@@ -1,18 +1,10 @@
 #pragma once
-// hft-engine-mvp — T26 technique kernels (single source per technique).
-//
-// Each of the six T26 techniques (a–f) lives here ONCE as a templated kernel,
-// with the baseline and optimized variants selected by a template parameter —
-// never copy-pasted into clone files (T26 acceptance criterion). The benchmark
-// driver (src/bench_techniques.cpp) times both variants via the virtual-counter
-// harness in bench_harness.hpp; the unit tests (src/test.cpp) lock the
-// invariant that the two variants compute the SAME answer, only at different
-// speed. Benchmark numbers themselves live in bench_results.md (VM-only).
+// Baseline and optimized kernels used by the relative benchmarks.
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 
-#include "types.hpp"  // CACHELINE (T00: host=128)
+#include "types.hpp"
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -84,14 +76,16 @@ inline int scan_best_bid(const std::int32_t* qty, int n) {
         if constexpr (P == PrefetchMode::Prefetch) {
             // Descending scan → prefetch lower addresses; rw=0 (read),
             // locality=0 (streaming, no temporal reuse).
-            __builtin_prefetch(&qty[i - PREFETCH_DISTANCE], 0, 0);
+            if (i >= PREFETCH_DISTANCE) {
+                __builtin_prefetch(&qty[i - PREFETCH_DISTANCE], 0, 0);
+            }
         }
         if (qty[i] > 0) return i;
     }
     return -1;  // NO_BID
 }
 
-// --- (e) ARM NEON vectorization (cut-lever) ---------------------------------
+// --- (e) ARM NEON vectorization ---------------------------------------------
 // Book depth = number of price levels with qty > 0 over the dense mirror. The
 // scalar variant tests one level per iteration; the NEON variant uses
 // `vcgtq_s32` to compare 4 int32 lanes at once, accumulating the per-lane
@@ -126,7 +120,7 @@ inline int count_nonempty_levels<SimdMode::Neon>(const std::int32_t* qty, int n)
 #endif  // __aarch64__
 
 // --- (a) cache-line isolation (false sharing) -------------------------------
-// Measured at CACHELINE = 128 (T00 host width; a 64-B guest report would
+// Measured at CACHELINE = 128 (host width; a 64-B guest report would
 // under-pad — see the guest-vs-host note in the surrounding prose). Two
 // sub-measurements, reported as one family.
 //

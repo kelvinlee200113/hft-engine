@@ -1,20 +1,25 @@
 #pragma once
-// hft-engine-mvp — T25 benchmark harness.
-//
-// Measurement substrate for the six T26 relative benchmarks. Units are
-// NANOSECONDS, not cycles: the clock is the ARM virtual count register
-// `cntvct_el0` ticking at `cntfrq_el0` (~24 MHz on Apple Silicon, ~41 ns
-// period) — a virtual *count* register, NOT a CPU cycle counter. See
-// CONTEXT.md ("Virtual Counter", "Percentile Recorder", "Resolution Floor").
-//
-// Naming is CI-enforced (T29b): the timer helper is `read_virtual_count()`,
-// never `read_cycle_counter()` / `rdtsc()`; readings are ticks/ns, never cycles.
+// Benchmark timing, aggregation, and bootstrap confidence intervals.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ostream>
 #include <vector>
+#include <sys/utsname.h>
+
+// Report the actual execution host; VM/hypervisor details belong in run notes.
+inline void emit_platform_metadata(std::ostream& os) {
+    utsname info{};
+    if (uname(&info) == 0) {
+        os << "- Platform: " << info.sysname << ' ' << info.release << ' '
+           << info.machine << '\n';
+    } else {
+        os << "- Platform: unavailable\n";
+    }
+    os << "- Compiler: " << __VERSION__ << '\n';
+    os << "- Record VM/host details separately; no absolute HFT latency claims.\n";
+}
 
 // --- Timer ------------------------------------------------------------------
 // ARM-only. The pure conversion helpers below take cntfrq as a parameter so
@@ -46,7 +51,7 @@ inline double ticks_to_ns(std::uint64_t ticks, std::uint64_t cntfrq) {
     return static_cast<double>(ticks) * 1e9 / static_cast<double>(cntfrq);
 }
 
-// --- Paced-producer schedule (T34) -------------------------------------------
+// --- Paced-producer schedule -------------------------------------------
 // Event i's intended send tick at a fixed offered rate (events/sec):
 // start + i*cntfrq/rate. Pure and deterministic — the schedule depends only on
 // (start, i, rate), never on when earlier pushes actually landed; stamping
@@ -84,8 +89,8 @@ struct PercentileStats {
     double min_ns;
     double median_ns;
     double p99_ns;
-    double p999_ns;      // T35: tail beyond p99
-    double max_ns;       // T35: the single worst sample
+    double p999_ns;
+    double max_ns;
     double stddev_ns;
     bool   below_floor;  // median < resolution_floor_ns(cntfrq): reject per-op
 };
@@ -159,12 +164,12 @@ inline BatchStats batch_stats(const std::vector<double>& per_op_ns) {
     return BatchStats{mean, std::sqrt(var < 0.0 ? 0.0 : var)};
 }
 
-// --- Significance gate: bootstrap 95% CI (NOT sigma-multiples) ---------------
+// --- Significance gate: bootstrap 95% CI ------------------------------------
 // A ratio of two noisy means is not Gaussian, so we resample nonparametrically
 // instead of quoting mean +/- k*sigma. A speedup is quotable only if BOTH:
-//   (1) baseline per-op is above the resolution floor, AND
-//   (2) the bootstrap 95% CI for baseline/optimized excludes 1.0.
-// Otherwise the honest result is "no measurable impact in this VM environment".
+// baseline per-op is above the resolution floor, AND
+// the bootstrap 95% CI for baseline/optimized excludes 1.0.
+// Otherwise the result is "no measurable impact in this VM environment".
 struct SpeedupResult {
     double median;       // median bootstrap speedup ratio (baseline / optimized)
     double ci_lo;        // 2.5th percentile of the ratio distribution
@@ -222,7 +227,7 @@ inline SpeedupResult bootstrap_speedup(const std::vector<double>& baseline_ns,
     return SpeedupResult{median, ci_lo, ci_hi, above_floor && excludes_one};
 }
 
-// --- Timing glue (ARM-only; smoke-tested, not value-tested) ------------------
+// --- Timing helpers (ARM-only) ----------------------------------------------
 // Time R batches of K ops via the virtual counter; per-op = batch_ns / K.
 // fn is invoked once per batch and must perform exactly K operations.
 #if defined(__aarch64__)
@@ -239,8 +244,7 @@ BatchStats run_batch_aggregate(std::size_t K, std::size_t R, std::uint64_t cntfr
     return batch_stats(per_op_ns);
 }
 
-// Write the `bench_results.md` metadata header from the LIVE counter frequency.
-// All numbers are read from hardware, never invented.
+// Write benchmark metadata from the current counter frequency.
 inline void emit_timer_metadata(std::ostream& os) {
     const std::uint64_t cntfrq = read_counter_frequency();
     os << "# Benchmark results — hft-engine-mvp\n\n";
@@ -253,8 +257,6 @@ inline void emit_timer_metadata(std::ostream& os) {
     os << "- Resolution floor (5× period): " << resolution_floor_ns(cntfrq)
        << " ns — per-op latencies below this cannot be resolved per-op and are "
           "measured in batch-aggregate mode.\n";
-    os << "- Environment: UTM Ubuntu 26.04 arm64 VM on Apple M4. Relative "
-          "speedups only; no absolute latency claims. The guest may report a "
-          "different `cntfrq` than the host.\n";
+    emit_platform_metadata(os);
 }
 #endif  // __aarch64__

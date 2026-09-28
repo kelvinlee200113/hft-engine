@@ -1,32 +1,15 @@
-// hft-engine-mvp — OrderIndex (T09)
-//
 // Fixed-capacity open-addressed hash map: OrderId -> OrderHandle (OrderNode*).
-// The lookup half of O(1) cancel: the id arrives over the wire, PriceLevel
-// needs the node's address; this is the directory between them.
-//
-// Design (CONTEXT.md "OrderIndex" / "Backward-Shift Deletion"):
-//   - One flat Slot array, allocated ONCE in the ctor. No rehash, ever.
-//   - Linear probing; capacity is a power of two so `& MASK` folds the hash.
-//   - splitmix64, NOT std::hash<uint64_t> (identity on libstdc++ -> probe
-//     behavior would depend on the simulator's id pattern).
-//   - Two slot states ONLY: Empty / Occupied. No tombstones (under cancel
-//     churn they eat every Empty and probes stop terminating).
-//   - erase repairs the run in place: backward-shift (Knuth 6.4 Algorithm R).
-//   - Sized POOL_CAPACITY * 2 in production -> load factor <= 0.5 -> an Empty
-//     slot always exists -> every probe loop terminates.
-//
+// It uses linear probing, splitmix64, and backward-shift deletion. The engine
+// keeps the load factor at or below 0.5, so every probe reaches an empty slot.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 
-#include "types.hpp"  // OrderId
+#include "types.hpp"
 
-// The index stores addresses, never nodes: nodes live in the OrderPool slab
-// and PriceLevel links them by address, so table repair (backward-shift) must
-// move 24 B slots, not the nodes themselves. Pointer-only use -> a forward
-// declaration suffices; the index never looks inside an OrderNode.
+// Nodes remain in the pool while index slots move during deletion repair.
 struct OrderNode;
 using OrderHandle = OrderNode*;
 
@@ -38,18 +21,13 @@ class OrderIndex {
 public:
     enum class SlotState : std::uint8_t { Empty, Occupied };
 
-    // Everything a probe needs to decide lives in the slot itself: the id copy
-    // avoids dereferencing `handle` into a cold pool line just to compare keys,
-    // and erase recomputes a candidate's home from it for can_fill.
     struct Slot {
         OrderId     id;
         OrderHandle handle;
         SlotState   state;
     };  // 8 + 8 + 1 -> padded to 24 B
 
-    // The ONLY allocation (T07 precedent: ctor-time slab). Production size is
-    // POOL_CAPACITY * 2 (~3 MB) -- too big to live inside LimitOrderBook by
-    // value on the stack.
+    // The table is allocated once and never resized.
     OrderIndex() : slots_(new Slot[Capacity]()) {
         for (std::size_t i = 0; i < Capacity; ++i) {
             slots_[i].state = SlotState::Empty;
@@ -58,14 +36,11 @@ public:
 
     ~OrderIndex() { delete[] slots_; }
 
-    // Owns a raw heap resource -> forbid copying (same rationale as OrderPool).
+    // Copying would alias and double-free the table.
     OrderIndex(const OrderIndex&)            = delete;
     OrderIndex& operator=(const OrderIndex&) = delete;
 
-    // Probe from home; three cases per slot: Empty -> claim it; Occupied with
-    // same id -> duplicate, reject; Occupied with other id -> next slot.
-    // The step cap is a seatbelt: at load <= 0.5 an Empty always exists, so
-    // hitting the cap means "full" (or a bug) -- never loop the circle forever.
+    // Insert at the first empty slot; reject duplicate IDs.
     [[gnu::always_inline]] bool insert(OrderId id, OrderHandle handle) {
         std::size_t i = home_of(id);
         for (std::size_t steps = 0; steps < Capacity; ++steps) {
@@ -75,90 +50,76 @@ public:
                 slot.handle = handle;
                 slot.state  = SlotState::Occupied;
                 ++active_count_;
-                // T17 health gauge: this insert walked `steps` hops past home,
-                // so its probe length is steps+1. erase only ever shortens
-                // chains (backward-shift slides toward home), so the all-time
-                // worst probe is always born here -> a high-water mark suffices.
+                // Backward-shift deletion only shortens probe chains.
                 if (steps + 1 > max_probe_) max_probe_ = steps + 1;
                 return true;
             }
             if (slot.id == id) {
-                return false;  // duplicate -- existing entry stays untouched
+                return false;
             }
-            i = (i + 1) & MASK;  // someone else's overflow; keep walking
+            i = (i + 1) & MASK;
         }
-        return false;  // walked every slot: table full
+        return false;
     }
 
-    // Same walk as insert, read-only: Empty ends the run -> the id cannot be
-    // further on -> nullopt. Only an exact id match earns the handle (returning
-    // on any occupied slot would hand back a colliding neighbor's order).
+    // An empty slot terminates the probe because erase leaves no tombstones.
     [[gnu::always_inline]] std::optional<OrderHandle> find(OrderId id) const {
         std::size_t i = home_of(id);
         for (std::size_t steps = 0; steps < Capacity; ++steps) {
             const Slot& slot = slots_[i];
             if (slot.state == SlotState::Empty) {
-                return std::nullopt;  // run over; no such order
+                return std::nullopt;
             }
             if (slot.id == id) {
                 return slot.handle;
             }
-            i = (i + 1) & MASK;  // collision neighbor; keep walking
+            i = (i + 1) & MASK;
         }
-        return std::nullopt;  // seatbelt: scanned every slot
+        return std::nullopt;
     }
 
-    // Two phases. A: find-walk to the victim (false if the run ends first).
-    // B: backward-shift repair (Knuth 6.4 R) -- walk j forward from the hole;
-    // each Occupied slot whose home legally allows it (can_fill) slides back
-    // into the hole and the hole moves to j; stop at the first Empty and mark
-    // the final hole Empty. Conservation: every erase yields exactly one fresh
-    // Empty -- the property tombstones lack, and why churn can't kill this map.
+    // Remove the entry, then shift later entries backward when the hole lies
+    // on their probe path. This preserves lookup termination without tombstones.
     [[gnu::always_inline]] bool erase(OrderId id) {
-        // Phase A: locate the victim.
         std::size_t hole  = home_of(id);
         std::size_t steps = 0;
         for (; steps < Capacity; ++steps) {
             const Slot& slot = slots_[hole];
             if (slot.state == SlotState::Empty) {
-                return false;  // run over; unknown id -> reject, never silent
+                return false;
             }
             if (slot.id == id) {
-                break;  // found: this slot becomes the hole
+                break;
             }
             hole = (hole + 1) & MASK;
         }
         if (steps == Capacity) {
-            return false;  // seatbelt: scanned every slot, id not present
+            return false;
         }
         --active_count_;
 
-        // Phase B: repair the run.
         std::size_t j = (hole + 1) & MASK;
         for (steps = 0; steps < Capacity; ++steps) {
             Slot& cand = slots_[j];
             if (cand.state == SlotState::Empty) {
-                break;  // run over: nobody beyond here can be stranded
+                break;
             }
             if (can_fill(home_of(cand.id), hole, j)) {
-                slots_[hole] = cand;  // slide back onto its own probe path
-                hole         = j;     // the vacated slot is the new hole
+                slots_[hole] = cand;
+                hole         = j;
             }
-            j = (j + 1) & MASK;  // can_fill said no -> home is past the hole; skip
+            j = (j + 1) & MASK;
         }
-        slots_[hole].state = SlotState::Empty;  // the one fresh Empty per erase
+        slots_[hole].state = SlotState::Empty;
         return true;
     }
 
     std::size_t active_count() const { return active_count_; }
 
-    // T17: peak probe length ever seen at insert (high-water mark, never
-    // decreases). A clog that later clears is still worth reporting.
+    // High-water mark for probe length at insertion.
     std::size_t max_probe_length() const { return max_probe_; }
 
-    // Full-sweep oracle (T18 invariant vi): visit every Occupied slot until
-    // the visitor returns false. Returns true iff every visitor call did.
-    // O(Capacity) -- full-sweep cadence only, never per-op.
+    // Full-table invariant scan; not used by the hot path.
     template <class Fn>
     bool for_each_live(Fn&& fn) const {
         for (std::size_t i = 0; i < Capacity; ++i) {
@@ -170,8 +131,7 @@ public:
         return true;
     }
 
-    // Introspection for tests + the T18 fuzzer probe-length invariant: how
-    // many slots a find(id) inspects (1 = sitting at home). Capacity if absent.
+    // Number of slots inspected by find; Capacity means absent.
     std::size_t probe_length(OrderId id) const {
         std::size_t i = home_of(id);
         for (std::size_t steps = 0; steps < Capacity; ++steps) {
@@ -184,8 +144,6 @@ public:
     }
 
 private:
-    // Spec-committed mixer: ~5 ALU ops that make slot choice statistically
-    // uniform regardless of the id pattern (sequential, strided, anything).
     static constexpr std::uint64_t splitmix64(std::uint64_t x) {
         x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
         x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
@@ -198,11 +156,7 @@ private:
         return static_cast<std::size_t>(splitmix64(id)) & MASK;
     }
 
-    // May the candidate at slot k (home h) legally move into the hole?
-    // Yes iff its probe path h -> ... -> k steps on the hole (moving it back
-    // then parks it EARLIER on its own path, which find still walks). Written
-    // negated: the stay-region (hole, k] is one contiguous cyclic arc, so it
-    // needs one && (arc doesn't wrap) or one || (arc wraps past 0).
+    // True when the hole lies on the candidate's cyclic probe path.
     static constexpr bool can_fill(std::size_t h, std::size_t hole, std::size_t k) {
         return (hole <= k) ? !(hole < h && h <= k)
                            : !(hole < h || h <= k);
@@ -210,5 +164,5 @@ private:
 
     Slot*       slots_;             // ctor-allocated slab; never resized
     std::size_t active_count_ = 0;  // sole live count: +1 insert, -1 erase
-    std::size_t max_probe_    = 0;  // T17 high-water mark: peak probe at insert
+    std::size_t max_probe_    = 0;
 };
