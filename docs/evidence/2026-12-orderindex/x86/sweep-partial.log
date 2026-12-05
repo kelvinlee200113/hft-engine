@@ -1,0 +1,1140 @@
+2026-12-03T20:00:37+00:00
+Running build/hft_bench_index
+Run on (2 X 2400 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x1)
+  L1 Instruction 32 KiB (x1)
+  L2 Unified 2048 KiB (x1)
+  L3 Unified 107520 KiB (x1)
+Load Average: 0.89, 0.42, 0.16
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Benchmark                                                                                                       Time             CPU   Iterations UserCounters...
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+churn/OrderIndex/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                            4.35 ns      2310594 ns            7 live=20 probe_avg=1 probe_max=1
+churn/OrderIndex/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                          4.36 ns      2304313 ns            7 live=20 probe_avg=1 probe_max=1
+churn/OrderIndex/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                         0.074 ns        46736 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                              1.69 %          2.02 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                         33.6 ns     17619656 ns            7 live=20
+churn/unordered_map/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                       33.8 ns     17642517 ns            7 live=20
+churn/unordered_map/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                      0.284 ns       145946 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                           0.84 %          0.83 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                              4.15 ns      2205642 ns            7 live=20 probe_avg=1 probe_max=1
+churn/OrderIndex/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                            4.15 ns      2186544 ns            7 live=20 probe_avg=1 probe_max=1
+churn/OrderIndex/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                           0.071 ns        41134 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                                1.71 %          1.86 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                           15.3 ns      8108480 ns            7 live=20
+churn/unordered_map/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                         15.2 ns      8069006 ns            7 live=20
+churn/unordered_map/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                        0.485 ns       182052 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                             3.17 %          2.25 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                                8.35 ns      3306557 ns            7 live=20
+find/OrderIndex/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                              8.35 ns      3305707 ns            7 live=20
+find/OrderIndex/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                             0.064 ns        34058 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                                  0.77 %          1.03 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                             5.30 ns     10303503 ns            7 live=20
+find/unordered_map/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                           5.31 ns     10298723 ns            7 live=20
+find/unordered_map/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                          0.082 ns        79403 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                               1.55 %          0.77 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                               8.40 ns      3307149 ns            7 live=20
+find/OrderIndex/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                             8.37 ns      3323649 ns            7 live=20
+find/OrderIndex/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                            0.248 ns        71421 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                                 2.95 %          2.16 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_mean                            9.86 ns     11385891 ns            7 live=20
+find/unordered_map/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_median                          9.87 ns     11387630 ns            7 live=20
+find/unordered_map/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_stddev                         0.232 ns       132516 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:1/iterations:1/repeats:7/manual_time_cv                              2.36 %          1.16 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                           9.07 ns      4798241 ns            7 live=204 probe_avg=1.02941 probe_max=3
+churn/OrderIndex/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                         9.04 ns      4778377 ns            7 live=204 probe_avg=1.02941 probe_max=3
+churn/OrderIndex/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                        0.100 ns        91626 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                             1.10 %          1.91 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                        34.6 ns     18225933 ns            7 live=204
+churn/unordered_map/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                      34.4 ns     18262433 ns            7 live=204
+churn/unordered_map/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                     0.473 ns       262641 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                          1.37 %          1.44 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                             9.83 ns      5153771 ns            7 live=204 probe_avg=1.03431 probe_max=3
+churn/OrderIndex/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                           9.76 ns      5152369 ns            7 live=204 probe_avg=1.03431 probe_max=3
+churn/OrderIndex/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                          0.264 ns       115941 ns            7 live=0 probe_avg=21.1854n probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                               2.69 %          2.25 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                          15.7 ns      8286398 ns            7 live=204
+churn/unordered_map/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                        15.8 ns      8241551 ns            7 live=204
+churn/unordered_map/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                       0.393 ns       268134 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                            2.50 %          3.24 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                               8.45 ns      4613698 ns            7 live=204
+find/OrderIndex/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                             8.44 ns      4623610 ns            7 live=204
+find/OrderIndex/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                            0.106 ns        62022 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                                 1.26 %          1.34 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                            7.11 ns     11037187 ns            7 live=204
+find/unordered_map/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                          7.11 ns     10995249 ns            7 live=204
+find/unordered_map/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                         0.131 ns       146105 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                              1.84 %          1.32 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                              8.47 ns      4587380 ns            7 live=204
+find/OrderIndex/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                            8.59 ns      4596709 ns            7 live=204
+find/OrderIndex/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                           0.188 ns        75501 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                                2.22 %          1.65 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_mean                           11.6 ns     12169943 ns            7 live=204
+find/unordered_map/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_median                         11.6 ns     12165557 ns            7 live=204
+find/unordered_map/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_stddev                        0.162 ns        78812 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:10/iterations:1/repeats:7/manual_time_cv                             1.40 %          0.65 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                           19.8 ns     10471765 ns            7 live=512 probe_avg=1.20703 probe_max=6
+churn/OrderIndex/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                         19.9 ns     10440201 ns            7 live=512 probe_avg=1.20703 probe_max=6
+churn/OrderIndex/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                        0.166 ns        49598 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                             0.84 %          0.47 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                        34.3 ns     18055887 ns            7 live=512
+churn/unordered_map/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                      34.2 ns     17957602 ns            7 live=512
+churn/unordered_map/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                     0.699 ns       266067 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                          2.04 %          1.47 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                             21.8 ns     11467999 ns            7 live=512 probe_avg=1.19531 probe_max=6
+churn/OrderIndex/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                           21.9 ns     11532902 ns            7 live=512 probe_avg=1.19531 probe_max=6
+churn/OrderIndex/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                          0.412 ns       180691 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                               1.89 %          1.58 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                          15.2 ns      7989638 ns            7 live=512
+churn/unordered_map/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                        15.2 ns      7982499 ns            7 live=512
+churn/unordered_map/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                       0.567 ns       205829 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                            3.74 %          2.58 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                               8.28 ns      7241893 ns            7 live=512
+find/OrderIndex/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                             8.24 ns      7209259 ns            7 live=512
+find/OrderIndex/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                            0.109 ns        48239 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                                 1.31 %          0.67 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                            7.08 ns     10765931 ns            7 live=512
+find/unordered_map/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                          7.02 ns     10738337 ns            7 live=512
+find/unordered_map/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                         0.116 ns       103929 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                              1.64 %          0.97 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                              8.81 ns      7478968 ns            7 live=512
+find/OrderIndex/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                            8.78 ns      7462386 ns            7 live=512
+find/OrderIndex/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                           0.138 ns        69802 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                                1.57 %          0.93 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_mean                           11.6 ns     12321555 ns            7 live=512
+find/unordered_map/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_median                         11.7 ns     12296925 ns            7 live=512
+find/unordered_map/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_stddev                        0.277 ns       322489 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:25/iterations:1/repeats:7/manual_time_cv                             2.39 %          2.62 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                           39.4 ns     20676631 ns            7 live=921 probe_avg=1.39414 probe_max=9
+churn/OrderIndex/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                         39.4 ns     20745015 ns            7 live=921 probe_avg=1.39414 probe_max=9
+churn/OrderIndex/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                        0.446 ns       193566 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                             1.13 %          0.94 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                        35.6 ns     18657308 ns            7 live=921
+churn/unordered_map/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                      35.7 ns     18689280 ns            7 live=921
+churn/unordered_map/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                     0.703 ns       370122 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                          1.98 %          1.98 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                             40.0 ns     20992870 ns            7 live=921 probe_avg=1.44843 probe_max=16
+churn/OrderIndex/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                           40.1 ns     20956013 ns            7 live=921 probe_avg=1.44843 probe_max=16
+churn/OrderIndex/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                          0.224 ns       111622 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                               0.56 %          0.53 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                          15.5 ns      8074877 ns            7 live=921
+churn/unordered_map/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                        15.7 ns      8120974 ns            7 live=921
+churn/unordered_map/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                       0.376 ns       118572 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                            2.43 %          1.47 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                               9.12 ns     12870275 ns            7 live=921
+find/OrderIndex/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                             9.14 ns     12875960 ns            7 live=921
+find/OrderIndex/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                            0.139 ns       176750 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                                 1.52 %          1.37 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                            7.25 ns     11269223 ns            7 live=921
+find/unordered_map/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                          7.20 ns     11259080 ns            7 live=921
+find/unordered_map/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                         0.097 ns       147427 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                              1.34 %          1.31 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                              14.2 ns     14239387 ns            7 live=921
+find/OrderIndex/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                            14.1 ns     14107719 ns            7 live=921
+find/OrderIndex/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                           0.397 ns       439820 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                                2.81 %          3.09 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_mean                           12.0 ns     12555928 ns            7 live=921
+find/unordered_map/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_median                         12.0 ns     12479723 ns            7 live=921
+find/unordered_map/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_stddev                        0.334 ns       250817 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:45/iterations:1/repeats:7/manual_time_cv                             2.78 %          2.00 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                           44.1 ns     23136288 ns            7 live=1.024k probe_avg=1.5752 probe_max=13
+churn/OrderIndex/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                         44.1 ns     23075997 ns            7 live=1.024k probe_avg=1.5752 probe_max=13
+churn/OrderIndex/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                        0.764 ns       287318 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                             1.74 %          1.24 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                        36.5 ns     19231564 ns            7 live=1.024k
+churn/unordered_map/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                      36.4 ns     19271073 ns            7 live=1.024k
+churn/unordered_map/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                     0.741 ns       317225 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                          2.03 %          1.65 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                             44.4 ns     23282137 ns            7 live=1.024k probe_avg=1.55176 probe_max=15
+churn/OrderIndex/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                           44.1 ns     23289851 ns            7 live=1.024k probe_avg=1.55176 probe_max=15
+churn/OrderIndex/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                          0.874 ns       286079 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                               1.97 %          1.23 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                          15.6 ns      8200116 ns            7 live=1.024k
+churn/unordered_map/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                        15.6 ns      8246559 ns            7 live=1.024k
+churn/unordered_map/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                       0.409 ns       229564 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                            2.63 %          2.80 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                               8.84 ns     13674780 ns            7 live=1.024k
+find/OrderIndex/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                             8.82 ns     13738119 ns            7 live=1.024k
+find/OrderIndex/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                            0.117 ns       160843 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                                 1.32 %          1.18 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                            7.40 ns     11466373 ns            7 live=1.024k
+find/unordered_map/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                          7.38 ns     11461904 ns            7 live=1.024k
+find/unordered_map/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                         0.111 ns        95106 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                              1.50 %          0.83 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                              15.0 ns     15429336 ns            7 live=1.024k
+find/OrderIndex/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                            15.1 ns     15382195 ns            7 live=1.024k
+find/OrderIndex/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                           0.268 ns       255464 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                                1.78 %          1.66 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_mean                           12.1 ns     12843602 ns            7 live=1.024k
+find/unordered_map/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_median                         12.1 ns     12864546 ns            7 live=1.024k
+find/unordered_map/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_stddev                        0.187 ns       222491 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:50/iterations:1/repeats:7/manual_time_cv                             1.54 %          1.73 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                           69.0 ns     36122709 ns            7 live=1.433k probe_avg=2.15283 probe_max=34
+churn/OrderIndex/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                         68.5 ns     35764296 ns            7 live=1.433k probe_avg=2.15283 probe_max=34
+churn/OrderIndex/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                         1.14 ns       638583 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                             1.65 %          1.77 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                        37.2 ns     19474215 ns            7 live=1.433k
+churn/unordered_map/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                      37.1 ns     19446014 ns            7 live=1.433k
+churn/unordered_map/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                     0.519 ns       210353 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                          1.40 %          1.08 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                             71.5 ns     37299087 ns            7 live=1.433k probe_avg=2.12073 probe_max=28
+churn/OrderIndex/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                           71.3 ns     37096237 ns            7 live=1.433k probe_avg=2.12073 probe_max=28
+churn/OrderIndex/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                           1.51 ns       741359 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                               2.11 %          1.99 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                          15.3 ns      8159336 ns            7 live=1.433k
+churn/unordered_map/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                        15.1 ns      8153825 ns            7 live=1.433k
+churn/unordered_map/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                       0.791 ns       404671 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                            5.16 %          4.96 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                               11.6 ns     21365070 ns            7 live=1.433k
+find/OrderIndex/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                             11.5 ns     21328340 ns            7 live=1.433k
+find/OrderIndex/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                            0.270 ns       186321 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                                 2.32 %          0.87 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                            8.11 ns     11914297 ns            7 live=1.433k
+find/unordered_map/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                          7.99 ns     11911691 ns            7 live=1.433k
+find/unordered_map/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                         0.376 ns       197876 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                              4.64 %          1.66 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                              18.3 ns     22986150 ns            7 live=1.433k
+find/OrderIndex/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                            18.2 ns     22941512 ns            7 live=1.433k
+find/OrderIndex/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                           0.246 ns       320062 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                                1.34 %          1.39 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_mean                           13.0 ns     13174249 ns            7 live=1.433k
+find/unordered_map/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_median                         12.8 ns     13075483 ns            7 live=1.433k
+find/unordered_map/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_stddev                        0.373 ns       215935 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:70/iterations:1/repeats:7/manual_time_cv                             2.87 %          1.64 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                            106 ns     55133394 ns            7 live=1.638k probe_avg=2.86386 probe_max=60
+churn/OrderIndex/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                          106 ns     55303275 ns            7 live=1.638k probe_avg=2.86386 probe_max=60
+churn/OrderIndex/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                         1.14 ns       381670 ns            7 live=0 probe_avg=25.5553n probe_max=0
+churn/OrderIndex/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                             1.08 %          0.69 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                        37.8 ns     19837340 ns            7 live=1.638k
+churn/unordered_map/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                      38.0 ns     19882983 ns            7 live=1.638k
+churn/unordered_map/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                     0.574 ns       201880 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                          1.52 %          1.02 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                              113 ns     59151772 ns            7 live=1.638k probe_avg=2.91148 probe_max=54
+churn/OrderIndex/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                            114 ns     58888558 ns            7 live=1.638k probe_avg=2.91148 probe_max=54
+churn/OrderIndex/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                           2.22 ns       998815 ns            7 live=0 probe_avg=66.9629n probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                               1.96 %          1.69 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                          15.7 ns      8257151 ns            7 live=1.638k
+churn/unordered_map/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                        15.7 ns      8271571 ns            7 live=1.638k
+churn/unordered_map/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                       0.479 ns       156910 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                            3.05 %          1.90 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                               14.2 ns     31273283 ns            7 live=1.638k
+find/OrderIndex/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                             14.3 ns     31168406 ns            7 live=1.638k
+find/OrderIndex/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                            0.289 ns       306429 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                                 2.03 %          0.98 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                            8.00 ns     11931661 ns            7 live=1.638k
+find/unordered_map/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                          7.95 ns     11903672 ns            7 live=1.638k
+find/unordered_map/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                         0.279 ns       281602 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                              3.49 %          2.36 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                              21.4 ns     33836328 ns            7 live=1.638k
+find/OrderIndex/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                            21.6 ns     33908299 ns            7 live=1.638k
+find/OrderIndex/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                           0.657 ns       690634 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                                3.07 %          2.04 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_mean                           13.4 ns     13672234 ns            7 live=1.638k
+find/unordered_map/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_median                         13.4 ns     13574334 ns            7 live=1.638k
+find/unordered_map/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_stddev                        0.496 ns       447073 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:80/iterations:1/repeats:7/manual_time_cv                             3.69 %          3.27 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                            240 ns    126959960 ns            7 live=1.843k probe_avg=4.56918 probe_max=144
+churn/OrderIndex/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                          238 ns    126744953 ns            7 live=1.843k probe_avg=4.56918 probe_max=144
+churn/OrderIndex/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                         3.25 ns      1727567 ns            7 live=0 probe_avg=83.2921n probe_max=0
+churn/OrderIndex/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                             1.35 %          1.36 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                        39.6 ns     20964473 ns            7 live=1.843k
+churn/unordered_map/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                      39.4 ns     20936647 ns            7 live=1.843k
+churn/unordered_map/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                     0.372 ns       273861 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                          0.94 %          1.31 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                              249 ns    129013129 ns            7 live=1.843k probe_avg=4.74878 probe_max=120
+churn/OrderIndex/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                            249 ns    129348861 ns            7 live=1.843k probe_avg=4.74878 probe_max=120
+churn/OrderIndex/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                           2.93 ns      1313749 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                               1.18 %          1.02 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                          15.2 ns      7982171 ns            7 live=1.843k
+churn/unordered_map/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                        15.2 ns      7967947 ns            7 live=1.843k
+churn/unordered_map/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                       0.459 ns       248246 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                            3.02 %          3.11 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                               15.8 ns     66284521 ns            7 live=1.843k
+find/OrderIndex/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                             15.6 ns     66147000 ns            7 live=1.843k
+find/OrderIndex/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                            0.548 ns       690804 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                                 3.46 %          1.04 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                            8.56 ns     12642239 ns            7 live=1.843k
+find/unordered_map/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                          8.58 ns     12604150 ns            7 live=1.843k
+find/unordered_map/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                         0.164 ns       160256 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                              1.92 %          1.27 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                              30.3 ns     71376710 ns            7 live=1.843k
+find/OrderIndex/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                            30.2 ns     71443090 ns            7 live=1.843k
+find/OrderIndex/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                           0.619 ns       689947 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                                2.04 %          0.97 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_mean                           13.3 ns     13736836 ns            7 live=1.843k
+find/unordered_map/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_median                         13.3 ns     13709660 ns            7 live=1.843k
+find/unordered_map/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_stddev                        0.270 ns       153329 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:90/iterations:1/repeats:7/manual_time_cv                             2.03 %          1.12 %             7 live=0.00%
+churn/OrderIndex/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                            559 ns    285081750 ns            7 live=1.945k probe_avg=8.091 probe_max=445
+churn/OrderIndex/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                          553 ns    283049320 ns            7 live=1.945k probe_avg=8.091 probe_max=445
+churn/OrderIndex/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                         11.9 ns      5385946 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                             2.12 %          1.89 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                        39.3 ns     20674894 ns            7 live=1.945k
+churn/unordered_map/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                      39.2 ns     20646611 ns            7 live=1.945k
+churn/unordered_map/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                     0.829 ns       382663 ns            7 live=0
+churn/unordered_map/random/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                          2.11 %          1.85 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                              542 ns    286728762 ns            7 live=1.945k probe_avg=7.36864 probe_max=377
+churn/OrderIndex/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                            541 ns    286812073 ns            7 live=1.945k probe_avg=7.36864 probe_max=377
+churn/OrderIndex/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                           9.88 ns      4021825 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                               1.82 %          1.40 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                          15.5 ns      8148034 ns            7 live=1.945k
+churn/unordered_map/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                        15.5 ns      8102704 ns            7 live=1.945k
+churn/unordered_map/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                       0.544 ns       270624 ns            7 live=0
+churn/unordered_map/fifo/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                            3.51 %          3.32 %             7 live=0.00%
+find/OrderIndex/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                               19.0 ns    139978828 ns            7 live=1.945k
+find/OrderIndex/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                             19.0 ns    140276498 ns            7 live=1.945k
+find/OrderIndex/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                            0.244 ns      1564163 ns            7 live=0
+find/OrderIndex/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                                 1.29 %          1.12 %             7 live=0.00%
+find/unordered_map/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                            8.22 ns     11986218 ns            7 live=1.945k
+find/unordered_map/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                          8.19 ns     11987598 ns            7 live=1.945k
+find/unordered_map/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                         0.118 ns        87752 ns            7 live=0
+find/unordered_map/hit/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                              1.44 %          0.73 %             7 live=0.00%
+find/OrderIndex/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                              80.0 ns    154875742 ns            7 live=1.945k
+find/OrderIndex/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                            80.1 ns    154530785 ns            7 live=1.945k
+find/OrderIndex/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                            1.50 ns      1110452 ns            7 live=0
+find/OrderIndex/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                                1.87 %          0.72 %             7 live=0.00%
+find/unordered_map/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_mean                           13.2 ns     13507928 ns            7 live=1.945k
+find/unordered_map/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_median                         13.1 ns     13393138 ns            7 live=1.945k
+find/unordered_map/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_stddev                        0.337 ns       236195 ns            7 live=0
+find/unordered_map/miss/slots:2048/load:95/iterations:1/repeats:7/manual_time_cv                             2.55 %          1.75 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                           4.36 ns      2361062 ns            7 live=163 probe_avg=1 probe_max=1
+churn/OrderIndex/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                         4.35 ns      2360746 ns            7 live=163 probe_avg=1 probe_max=1
+churn/OrderIndex/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                        0.072 ns        36885 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                             1.64 %          1.56 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                        35.1 ns     18465131 ns            7 live=163
+churn/unordered_map/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                      34.8 ns     18302870 ns            7 live=163
+churn/unordered_map/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                     0.631 ns       264329 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                          1.80 %          1.43 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                             4.34 ns      2334599 ns            7 live=163 probe_avg=1.00613 probe_max=2
+churn/OrderIndex/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                           4.29 ns      2319566 ns            7 live=163 probe_avg=1.00613 probe_max=2
+churn/OrderIndex/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                          0.088 ns        79032 ns            7 live=0 probe_avg=23.7396n probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                               2.02 %          3.39 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                          15.2 ns      8023292 ns            7 live=163
+churn/unordered_map/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                        14.9 ns      8023214 ns            7 live=163
+churn/unordered_map/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                       0.646 ns       244704 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                            4.26 %          3.05 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                               8.62 ns      3497661 ns            7 live=163
+find/OrderIndex/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                             8.70 ns      3522668 ns            7 live=163
+find/OrderIndex/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                            0.205 ns       100936 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                                 2.37 %          2.89 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                            7.70 ns     11598615 ns            7 live=163
+find/unordered_map/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                          7.75 ns     11615723 ns            7 live=163
+find/unordered_map/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                         0.283 ns       151499 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                              3.68 %          1.31 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                              8.67 ns      3507934 ns            7 live=163
+find/OrderIndex/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                            8.72 ns      3518457 ns            7 live=163
+find/OrderIndex/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                           0.224 ns        81420 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                                2.58 %          2.32 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_mean                           11.8 ns     12378915 ns            7 live=163
+find/unordered_map/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_median                         11.8 ns     12299087 ns            7 live=163
+find/unordered_map/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_stddev                        0.238 ns       226688 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:1/iterations:1/repeats:7/manual_time_cv                             2.02 %          1.83 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                          9.87 ns      5346609 ns            7 live=1.638k probe_avg=1.05739 probe_max=4
+churn/OrderIndex/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                        9.88 ns      5367754 ns            7 live=1.638k probe_avg=1.05739 probe_max=4
+churn/OrderIndex/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                       0.160 ns        79488 ns            7 live=0 probe_avg=18.2941n probe_max=0
+churn/OrderIndex/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                            1.62 %          1.49 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                       36.2 ns     19096958 ns            7 live=1.638k
+churn/unordered_map/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                     36.1 ns     19104962 ns            7 live=1.638k
+churn/unordered_map/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                    0.432 ns       217045 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                         1.20 %          1.14 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                            10.4 ns      5541002 ns            7 live=1.638k probe_avg=1.06471 probe_max=3
+churn/OrderIndex/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                          10.4 ns      5558574 ns            7 live=1.638k probe_avg=1.06471 probe_max=3
+churn/OrderIndex/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                         0.223 ns       101761 ns            7 live=0 probe_avg=26.5281n probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                              2.15 %          1.84 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                         15.4 ns      8246909 ns            7 live=1.638k
+churn/unordered_map/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                       15.5 ns      8235547 ns            7 live=1.638k
+churn/unordered_map/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                      0.287 ns       174213 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                           1.86 %          2.11 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                              8.36 ns      4821463 ns            7 live=1.638k
+find/OrderIndex/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                            8.38 ns      4849580 ns            7 live=1.638k
+find/OrderIndex/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                           0.171 ns        68082 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                                2.04 %          1.41 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                           7.86 ns     11736985 ns            7 live=1.638k
+find/unordered_map/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                         7.81 ns     11669779 ns            7 live=1.638k
+find/unordered_map/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                        0.175 ns       219087 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                             2.23 %          1.87 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                             8.57 ns      4862426 ns            7 live=1.638k
+find/OrderIndex/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                           8.66 ns      4865258 ns            7 live=1.638k
+find/OrderIndex/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                          0.169 ns        69259 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                               1.98 %          1.42 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_mean                          12.8 ns     13119732 ns            7 live=1.638k
+find/unordered_map/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_median                        12.8 ns     13090464 ns            7 live=1.638k
+find/unordered_map/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_stddev                       0.365 ns       247284 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:10/iterations:1/repeats:7/manual_time_cv                            2.85 %          1.88 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                          21.7 ns     11460149 ns            7 live=4.096k probe_avg=1.15771 probe_max=8
+churn/OrderIndex/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                        21.6 ns     11403456 ns            7 live=4.096k probe_avg=1.15771 probe_max=8
+churn/OrderIndex/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                       0.486 ns       127614 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                            2.24 %          1.11 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                       39.3 ns     20724017 ns            7 live=4.096k
+churn/unordered_map/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                     39.1 ns     20627451 ns            7 live=4.096k
+churn/unordered_map/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                    0.875 ns       447203 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                         2.23 %          2.16 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                            23.0 ns     12222112 ns            7 live=4.096k probe_avg=1.17432 probe_max=9
+churn/OrderIndex/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                          23.0 ns     12214856 ns            7 live=4.096k probe_avg=1.17432 probe_max=9
+churn/OrderIndex/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                         0.180 ns       111106 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                              0.78 %          0.91 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                         15.6 ns      8349977 ns            7 live=4.096k
+churn/unordered_map/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                       15.8 ns      8320402 ns            7 live=4.096k
+churn/unordered_map/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                      0.435 ns       219392 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                           2.79 %          2.63 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                              8.39 ns      7783620 ns            7 live=4.096k
+find/OrderIndex/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                            8.41 ns      7771669 ns            7 live=4.096k
+find/OrderIndex/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                           0.152 ns       108855 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                                1.81 %          1.40 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                           8.45 ns     12470237 ns            7 live=4.096k
+find/unordered_map/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                         8.39 ns     12476223 ns            7 live=4.096k
+find/unordered_map/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                        0.121 ns       190639 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                             1.43 %          1.53 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                             9.10 ns      7956054 ns            7 live=4.096k
+find/OrderIndex/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                           9.04 ns      7954337 ns            7 live=4.096k
+find/OrderIndex/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                          0.204 ns        70746 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                               2.24 %          0.89 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_mean                          13.9 ns     14308586 ns            7 live=4.096k
+find/unordered_map/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_median                        13.8 ns     14147951 ns            7 live=4.096k
+find/unordered_map/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_stddev                       0.543 ns       417418 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:25/iterations:1/repeats:7/manual_time_cv                            3.89 %          2.92 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                          43.4 ns     22735527 ns            7 live=7.372k probe_avg=1.43014 probe_max=19
+churn/OrderIndex/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                        43.3 ns     22636218 ns            7 live=7.372k probe_avg=1.43014 probe_max=19
+churn/OrderIndex/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                        1.08 ns       409141 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                            2.49 %          1.80 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                       41.1 ns     21562085 ns            7 live=7.372k
+churn/unordered_map/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                     41.2 ns     21508687 ns            7 live=7.372k
+churn/unordered_map/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                    0.609 ns       251613 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                         1.48 %          1.17 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                            43.0 ns     22821101 ns            7 live=7.372k probe_avg=1.43719 probe_max=21
+churn/OrderIndex/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                          42.9 ns     22895444 ns            7 live=7.372k probe_avg=1.43719 probe_max=21
+churn/OrderIndex/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                         0.547 ns       243908 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                              1.27 %          1.07 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                         14.9 ns      7969601 ns            7 live=7.372k
+churn/unordered_map/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                       14.6 ns      7988498 ns            7 live=7.372k
+churn/unordered_map/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                      0.541 ns       115340 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                           3.64 %          1.45 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                              8.93 ns     13445238 ns            7 live=7.372k
+find/OrderIndex/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                            8.93 ns     13481643 ns            7 live=7.372k
+find/OrderIndex/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                           0.069 ns       163572 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                                0.77 %          1.22 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                           9.22 ns     13166703 ns            7 live=7.372k
+find/unordered_map/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                         9.18 ns     13142970 ns            7 live=7.372k
+find/unordered_map/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                        0.132 ns       129711 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                             1.43 %          0.99 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                             14.7 ns     15110684 ns            7 live=7.372k
+find/OrderIndex/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                           14.7 ns     15111988 ns            7 live=7.372k
+find/OrderIndex/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                          0.106 ns       111689 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                               0.72 %          0.74 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_mean                          14.2 ns     14535702 ns            7 live=7.372k
+find/unordered_map/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_median                        14.2 ns     14579477 ns            7 live=7.372k
+find/unordered_map/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_stddev                       0.418 ns       274881 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:45/iterations:1/repeats:7/manual_time_cv                            2.94 %          1.89 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                          48.0 ns     25357399 ns            7 live=8.192k probe_avg=1.47583 probe_max=23
+churn/OrderIndex/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                        48.2 ns     25320476 ns            7 live=8.192k probe_avg=1.47583 probe_max=23
+churn/OrderIndex/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                       0.588 ns       242065 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                            1.22 %          0.95 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                       39.4 ns     20919874 ns            7 live=8.192k
+churn/unordered_map/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                     39.4 ns     20977330 ns            7 live=8.192k
+churn/unordered_map/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                    0.383 ns       247851 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                         0.97 %          1.18 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                            47.5 ns     25183985 ns            7 live=8.192k probe_avg=1.49609 probe_max=17
+churn/OrderIndex/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                          47.4 ns     25205668 ns            7 live=8.192k probe_avg=1.49609 probe_max=17
+churn/OrderIndex/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                         0.473 ns       151030 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                              1.00 %          0.60 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                         15.6 ns      8316723 ns            7 live=8.192k
+churn/unordered_map/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                       15.8 ns      8428688 ns            7 live=8.192k
+churn/unordered_map/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                      0.819 ns       409198 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                           5.26 %          4.92 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                              9.25 ns     14964652 ns            7 live=8.192k
+find/OrderIndex/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                            9.27 ns     15016673 ns            7 live=8.192k
+find/OrderIndex/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                           0.145 ns       148166 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                                1.57 %          0.99 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                           8.70 ns     12825489 ns            7 live=8.192k
+find/unordered_map/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                         8.66 ns     12788364 ns            7 live=8.192k
+find/unordered_map/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                        0.159 ns       172968 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                             1.82 %          1.35 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                             16.4 ns     16977807 ns            7 live=8.192k
+find/OrderIndex/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                           16.4 ns     17009750 ns            7 live=8.192k
+find/OrderIndex/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                          0.284 ns       259020 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                               1.73 %          1.53 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_mean                          13.7 ns     14154054 ns            7 live=8.192k
+find/unordered_map/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_median                        13.6 ns     14155131 ns            7 live=8.192k
+find/unordered_map/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_stddev                       0.246 ns       169806 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:50/iterations:1/repeats:7/manual_time_cv                            1.80 %          1.20 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                          75.8 ns     39473697 ns            7 live=11.468k probe_avg=2.24791 probe_max=67
+churn/OrderIndex/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                        75.6 ns     39413959 ns            7 live=11.468k probe_avg=2.24791 probe_max=67
+churn/OrderIndex/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                        1.07 ns       394250 ns            7 live=0 probe_avg=49.8529n probe_max=0
+churn/OrderIndex/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                            1.42 %          1.00 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                       42.0 ns     22056553 ns            7 live=11.468k
+churn/unordered_map/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                     41.5 ns     21894707 ns            7 live=11.468k
+churn/unordered_map/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                     1.14 ns       471623 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                         2.71 %          2.14 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                            77.3 ns     40050459 ns            7 live=11.468k probe_avg=2.19489 probe_max=48
+churn/OrderIndex/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                          76.6 ns     39822030 ns            7 live=11.468k probe_avg=2.19489 probe_max=48
+churn/OrderIndex/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                          1.61 ns       587395 ns            7 live=0 probe_avg=41.9573n probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                              2.09 %          1.47 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                         15.3 ns      8111058 ns            7 live=11.468k
+churn/unordered_map/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                       15.4 ns      8175949 ns            7 live=11.468k
+churn/unordered_map/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                      0.440 ns       168845 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                           2.88 %          2.08 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                              12.5 ns     22979442 ns            7 live=11.468k
+find/OrderIndex/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                            12.3 ns     22953587 ns            7 live=11.468k
+find/OrderIndex/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                           0.336 ns       201785 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                                2.69 %          0.88 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                           9.56 ns     13301795 ns            7 live=11.468k
+find/unordered_map/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                         9.54 ns     13290880 ns            7 live=11.468k
+find/unordered_map/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                        0.136 ns       147311 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                             1.43 %          1.11 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                             20.3 ns     24896532 ns            7 live=11.468k
+find/OrderIndex/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                           20.2 ns     24999049 ns            7 live=11.468k
+find/OrderIndex/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                          0.257 ns       260471 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                               1.27 %          1.05 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_mean                          14.9 ns     14809707 ns            7 live=11.468k
+find/unordered_map/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_median                        14.8 ns     14760216 ns            7 live=11.468k
+find/unordered_map/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_stddev                       0.436 ns       273348 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:70/iterations:1/repeats:7/manual_time_cv                            2.93 %          1.85 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                           114 ns     59783741 ns            7 live=13.107k probe_avg=3.04234 probe_max=167
+churn/OrderIndex/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                         113 ns     59786536 ns            7 live=13.107k probe_avg=3.04234 probe_max=167
+churn/OrderIndex/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                       0.715 ns       372419 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                            0.63 %          0.62 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                       41.6 ns     22298211 ns            7 live=13.107k
+churn/unordered_map/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                     41.5 ns     22209022 ns            7 live=13.107k
+churn/unordered_map/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                    0.773 ns       321229 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                         1.86 %          1.44 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                             119 ns     62726203 ns            7 live=13.107k probe_avg=2.99084 probe_max=116
+churn/OrderIndex/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                           118 ns     62643960 ns            7 live=13.107k probe_avg=2.99084 probe_max=116
+churn/OrderIndex/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                          2.27 ns       866533 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                              1.91 %          1.38 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                         15.2 ns      8371333 ns            7 live=13.107k
+churn/unordered_map/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                       15.4 ns      8389928 ns            7 live=13.107k
+churn/unordered_map/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                      0.602 ns       124516 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                           3.96 %          1.49 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                              14.3 ns     33862807 ns            7 live=13.107k
+find/OrderIndex/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                            14.2 ns     33995371 ns            7 live=13.107k
+find/OrderIndex/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                           0.374 ns       420786 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                                2.61 %          1.24 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                           9.39 ns     13787627 ns            7 live=13.107k
+find/unordered_map/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                         9.33 ns     13774610 ns            7 live=13.107k
+find/unordered_map/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                        0.168 ns       228056 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                             1.78 %          1.65 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                             24.0 ns     36059898 ns            7 live=13.107k
+find/OrderIndex/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                           24.0 ns     36190532 ns            7 live=13.107k
+find/OrderIndex/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                          0.330 ns       354857 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                               1.37 %          0.98 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_mean                          14.5 ns     14931402 ns            7 live=13.107k
+find/unordered_map/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_median                        14.5 ns     14955607 ns            7 live=13.107k
+find/unordered_map/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_stddev                       0.181 ns       105426 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:80/iterations:1/repeats:7/manual_time_cv                            1.25 %          0.71 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                           259 ns    134059220 ns            7 live=14.745k probe_avg=5.88681 probe_max=525
+churn/OrderIndex/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                         257 ns    132663730 ns            7 live=14.745k probe_avg=5.88681 probe_max=525
+churn/OrderIndex/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                        5.19 ns      2728714 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                            2.01 %          2.04 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                       43.9 ns     23369153 ns            7 live=14.745k
+churn/unordered_map/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                     43.6 ns     23058236 ns            7 live=14.745k
+churn/unordered_map/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                    0.942 ns      1052510 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                         2.14 %          4.50 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                             311 ns    159299283 ns            7 live=14.745k probe_avg=5.97009 probe_max=519
+churn/OrderIndex/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                           280 ns    145345808 ns            7 live=14.745k probe_avg=5.97009 probe_max=519
+churn/OrderIndex/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                          60.5 ns     26300798 ns            7 live=0 probe_avg=84.65n probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                             19.46 %         16.51 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                         15.6 ns      8264641 ns            7 live=14.745k
+churn/unordered_map/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                       15.6 ns      8311228 ns            7 live=14.745k
+churn/unordered_map/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                      0.248 ns       155806 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                           1.60 %          1.89 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                              16.9 ns     70964315 ns            7 live=14.745k
+find/OrderIndex/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                            16.8 ns     70917066 ns            7 live=14.745k
+find/OrderIndex/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                           0.526 ns       600026 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                                3.12 %          0.85 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                           10.4 ns     14488457 ns            7 live=14.745k
+find/unordered_map/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                         10.4 ns     14494585 ns            7 live=14.745k
+find/unordered_map/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                        0.159 ns       225863 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                             1.53 %          1.56 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                             40.6 ns     77350327 ns            7 live=14.745k
+find/OrderIndex/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                           40.4 ns     77173312 ns            7 live=14.745k
+find/OrderIndex/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                          0.980 ns       789743 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                               2.42 %          1.02 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_mean                          15.8 ns     15825906 ns            7 live=14.745k
+find/unordered_map/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_median                        15.7 ns     15911572 ns            7 live=14.745k
+find/unordered_map/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_stddev                       0.448 ns       515992 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:90/iterations:1/repeats:7/manual_time_cv                            2.85 %          3.26 %             7 live=0.00%
+churn/OrderIndex/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                           687 ns    355670487 ns            7 live=15.564k probe_avg=12.418 probe_max=1.392k
+churn/OrderIndex/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                         684 ns    355622685 ns            7 live=15.564k probe_avg=12.418 probe_max=1.392k
+churn/OrderIndex/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                        10.9 ns      5337441 ns            7 live=0 probe_avg=94.662n probe_max=0
+churn/OrderIndex/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                            1.58 %          1.50 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                       43.2 ns     22633330 ns            7 live=15.564k
+churn/unordered_map/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                     43.2 ns     22477650 ns            7 live=15.564k
+churn/unordered_map/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                    0.497 ns       360501 ns            7 live=0
+churn/unordered_map/random/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                         1.15 %          1.59 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                             726 ns    370439442 ns            7 live=15.564k probe_avg=10.076 probe_max=1.139k
+churn/OrderIndex/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                           729 ns    369114574 ns            7 live=15.564k probe_avg=10.076 probe_max=1.139k
+churn/OrderIndex/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                          26.0 ns     12601177 ns            7 live=0 probe_avg=207.757n probe_max=0
+churn/OrderIndex/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                              3.58 %          3.40 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                         16.3 ns      8696344 ns            7 live=15.564k
+churn/unordered_map/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                       16.5 ns      8713953 ns            7 live=15.564k
+churn/unordered_map/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                      0.659 ns       106480 ns            7 live=0
+churn/unordered_map/fifo/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                           4.05 %          1.22 %             7 live=0.00%
+find/OrderIndex/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                              20.5 ns    182283968 ns            7 live=15.564k
+find/OrderIndex/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                            20.1 ns    180853203 ns            7 live=15.564k
+find/OrderIndex/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                           0.966 ns      3518033 ns            7 live=0
+find/OrderIndex/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                                4.72 %          1.93 %             7 live=0.00%
+find/unordered_map/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                           9.84 ns     13633377 ns            7 live=15.564k
+find/unordered_map/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                         9.82 ns     13641861 ns            7 live=15.564k
+find/unordered_map/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                        0.069 ns        93167 ns            7 live=0
+find/unordered_map/hit/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                             0.70 %          0.68 %             7 live=0.00%
+find/OrderIndex/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                              118 ns    205005067 ns            7 live=15.564k
+find/OrderIndex/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                            118 ns    205084078 ns            7 live=15.564k
+find/OrderIndex/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                           1.61 ns      1670288 ns            7 live=0
+find/OrderIndex/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                               1.36 %          0.81 %             7 live=0.00%
+find/unordered_map/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_mean                          15.0 ns     15546255 ns            7 live=15.564k
+find/unordered_map/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_median                        15.0 ns     14995970 ns            7 live=15.564k
+find/unordered_map/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_stddev                       0.138 ns      1300481 ns            7 live=0
+find/unordered_map/miss/slots:16384/load:95/iterations:1/repeats:7/manual_time_cv                            0.92 %          8.37 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                          9.03 ns      5907087 ns            7 live=1.31k probe_avg=1.00534 probe_max=2
+churn/OrderIndex/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                        9.00 ns      5834090 ns            7 live=1.31k probe_avg=1.00534 probe_max=2
+churn/OrderIndex/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                       0.081 ns       185123 ns            7 live=0 probe_avg=23.7417n probe_max=0
+churn/OrderIndex/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                            0.90 %          3.13 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                       41.8 ns     21580485 ns            7 live=1.31k
+churn/unordered_map/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                     37.4 ns     19998244 ns            7 live=1.31k
+churn/unordered_map/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                     8.10 ns      3098741 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                        19.37 %         14.36 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                            10.1 ns      6457354 ns            7 live=1.31k probe_avg=1.00534 probe_max=2
+churn/OrderIndex/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                          9.48 ns      6204453 ns            7 live=1.31k probe_avg=1.00534 probe_max=2
+churn/OrderIndex/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                          1.67 ns       537343 ns            7 live=0 probe_avg=23.7417n probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                             16.54 %          8.32 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                         16.0 ns      8572277 ns            7 live=1.31k
+churn/unordered_map/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                       15.6 ns      8375525 ns            7 live=1.31k
+churn/unordered_map/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                       1.29 ns       782802 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                           8.04 %          9.13 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                              8.59 ns      5022805 ns            7 live=1.31k
+find/OrderIndex/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                            8.46 ns      4862837 ns            7 live=1.31k
+find/OrderIndex/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                           0.251 ns       358430 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                                2.93 %          7.14 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                           7.61 ns     11679930 ns            7 live=1.31k
+find/unordered_map/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                         7.56 ns     11686696 ns            7 live=1.31k
+find/unordered_map/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                        0.210 ns       273388 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                             2.76 %          2.34 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                             10.8 ns      6388764 ns            7 live=1.31k
+find/OrderIndex/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                           10.9 ns      7016619 ns            7 live=1.31k
+find/OrderIndex/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                           1.68 ns       995983 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                              15.44 %         15.59 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_mean                          14.0 ns     14181117 ns            7 live=1.31k
+find/unordered_map/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_median                        12.7 ns     13342668 ns            7 live=1.31k
+find/unordered_map/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_stddev                        3.18 ns      1826495 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:1/iterations:1/repeats:7/manual_time_cv                           22.67 %         12.88 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                         14.3 ns      8723281 ns            7 live=13.107k probe_avg=1.05173 probe_max=5
+churn/OrderIndex/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                       13.7 ns      8634721 ns            7 live=13.107k probe_avg=1.05173 probe_max=5
+churn/OrderIndex/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                       1.75 ns       491810 ns            7 live=0 probe_avg=23.6112n probe_max=0
+churn/OrderIndex/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                          12.25 %          5.64 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                      42.3 ns     22734765 ns            7 live=13.107k
+churn/unordered_map/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                    42.2 ns     22853548 ns            7 live=13.107k
+churn/unordered_map/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                   0.846 ns       386010 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                        2.00 %          1.70 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                           13.6 ns      8486248 ns            7 live=13.107k probe_avg=1.05531 probe_max=5
+churn/OrderIndex/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                         13.6 ns      8500995 ns            7 live=13.107k probe_avg=1.05531 probe_max=5
+churn/OrderIndex/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                        0.238 ns       156091 ns            7 live=0 probe_avg=23.6009n probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                             1.75 %          1.84 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                        14.9 ns      8350524 ns            7 live=13.107k
+churn/unordered_map/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                      14.9 ns      8295859 ns            7 live=13.107k
+churn/unordered_map/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                     0.299 ns       126668 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                          2.00 %          1.52 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                             8.53 ns      6091608 ns            7 live=13.107k
+find/OrderIndex/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                           8.56 ns      5965108 ns            7 live=13.107k
+find/OrderIndex/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                          0.138 ns       383014 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                               1.61 %          6.29 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                          9.23 ns     13507828 ns            7 live=13.107k
+find/unordered_map/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                        9.23 ns     13439733 ns            7 live=13.107k
+find/unordered_map/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                       0.130 ns       113534 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                            1.41 %          0.84 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                            8.74 ns      6007617 ns            7 live=13.107k
+find/OrderIndex/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                          8.76 ns      5982671 ns            7 live=13.107k
+find/OrderIndex/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                         0.124 ns        90428 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                              1.42 %          1.51 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_mean                         14.7 ns     15150098 ns            7 live=13.107k
+find/unordered_map/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_median                       14.6 ns     15089506 ns            7 live=13.107k
+find/unordered_map/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_stddev                      0.355 ns       205846 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:10/iterations:1/repeats:7/manual_time_cv                           2.41 %          1.36 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                         26.2 ns     15582392 ns            7 live=32.768k probe_avg=1.17102 probe_max=11
+churn/OrderIndex/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                       26.0 ns     15531751 ns            7 live=32.768k probe_avg=1.17102 probe_max=11
+churn/OrderIndex/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                      0.326 ns       163920 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                           1.24 %          1.05 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                      47.8 ns     26194856 ns            7 live=32.768k
+churn/unordered_map/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                    47.6 ns     26464589 ns            7 live=32.768k
+churn/unordered_map/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                    1.22 ns       453282 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                        2.55 %          1.73 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                           28.6 ns     16844654 ns            7 live=32.768k probe_avg=1.16821 probe_max=9
+churn/OrderIndex/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                         28.4 ns     16751981 ns            7 live=32.768k probe_avg=1.16821 probe_max=9
+churn/OrderIndex/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                        0.426 ns       223605 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                             1.49 %          1.33 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                        15.5 ns      9042916 ns            7 live=32.768k
+churn/unordered_map/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                      15.5 ns      9067883 ns            7 live=32.768k
+churn/unordered_map/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                     0.583 ns       167701 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                          3.75 %          1.85 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                             8.70 ns      9600534 ns            7 live=32.768k
+find/OrderIndex/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                           8.72 ns      9502616 ns            7 live=32.768k
+find/OrderIndex/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                          0.142 ns       276998 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                               1.63 %          2.89 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                          10.8 ns     15831654 ns            7 live=32.768k
+find/unordered_map/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                        10.8 ns     15859476 ns            7 live=32.768k
+find/unordered_map/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                       0.144 ns       192896 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                            1.33 %          1.22 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                            10.7 ns     10779973 ns            7 live=32.768k
+find/OrderIndex/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                          10.7 ns     10779497 ns            7 live=32.768k
+find/OrderIndex/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                         0.168 ns        68993 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                              1.57 %          0.64 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_mean                         16.8 ns     17604211 ns            7 live=32.768k
+find/unordered_map/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_median                       16.9 ns     17460077 ns            7 live=32.768k
+find/unordered_map/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_stddev                      0.401 ns       359747 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:25/iterations:1/repeats:7/manual_time_cv                           2.39 %          2.04 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                         56.5 ns     31107705 ns            7 live=58.982k probe_avg=1.41131 probe_max=25
+churn/OrderIndex/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                       55.9 ns     31088090 ns            7 live=58.982k probe_avg=1.41131 probe_max=25
+churn/OrderIndex/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                       1.28 ns       432395 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                           2.26 %          1.39 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                      59.7 ns     32167110 ns            7 live=58.982k
+churn/unordered_map/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                    59.9 ns     32227057 ns            7 live=58.982k
+churn/unordered_map/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                   0.646 ns       371083 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                        1.08 %          1.15 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                           57.4 ns     31757480 ns            7 live=58.982k probe_avg=1.41703 probe_max=25
+churn/OrderIndex/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                         57.4 ns     31586498 ns            7 live=58.982k probe_avg=1.41703 probe_max=25
+churn/OrderIndex/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                        0.789 ns       519542 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                             1.38 %          1.64 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                        15.6 ns      9427072 ns            7 live=58.982k
+churn/unordered_map/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                      15.8 ns      9437529 ns            7 live=58.982k
+churn/unordered_map/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                     0.367 ns       151500 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                          2.35 %          1.61 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                             10.9 ns     18044353 ns            7 live=58.982k
+find/OrderIndex/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                           10.9 ns     18023791 ns            7 live=58.982k
+find/OrderIndex/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                          0.239 ns       536219 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                               2.19 %          2.97 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                          12.6 ns     19304196 ns            7 live=58.982k
+find/unordered_map/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                        12.6 ns     19250695 ns            7 live=58.982k
+find/unordered_map/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                       0.135 ns       243294 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                            1.07 %          1.26 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                            19.7 ns     20128525 ns            7 live=58.982k
+find/OrderIndex/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                          19.7 ns     20166751 ns            7 live=58.982k
+find/OrderIndex/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                         0.290 ns       216369 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                              1.47 %          1.07 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_mean                         19.0 ns     20967292 ns            7 live=58.982k
+find/unordered_map/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_median                       19.0 ns     21014590 ns            7 live=58.982k
+find/unordered_map/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_stddev                      0.265 ns       349649 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:45/iterations:1/repeats:7/manual_time_cv                           1.39 %          1.67 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                         64.3 ns     37111878 ns            7 live=65.536k probe_avg=1.49513 probe_max=30
+churn/OrderIndex/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                       64.2 ns     37206125 ns            7 live=65.536k probe_avg=1.49513 probe_max=30
+churn/OrderIndex/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                      0.685 ns       312837 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                           1.07 %          0.84 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                      64.5 ns     36424763 ns            7 live=65.536k
+churn/unordered_map/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                    64.3 ns     36218328 ns            7 live=65.536k
+churn/unordered_map/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                    1.14 ns       407279 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                        1.76 %          1.12 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                           64.6 ns     37309003 ns            7 live=65.536k probe_avg=1.49571 probe_max=25
+churn/OrderIndex/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                         64.8 ns     37351547 ns            7 live=65.536k probe_avg=1.49571 probe_max=25
+churn/OrderIndex/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                        0.895 ns       358485 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                             1.39 %          0.96 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                        15.6 ns      9908233 ns            7 live=65.536k
+churn/unordered_map/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                      15.6 ns      9923128 ns            7 live=65.536k
+churn/unordered_map/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                     0.309 ns        72466 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                          1.98 %          0.73 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                             11.3 ns     21741597 ns            7 live=65.536k
+find/OrderIndex/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                           11.3 ns     21684427 ns            7 live=65.536k
+find/OrderIndex/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                          0.158 ns       275757 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                               1.40 %          1.27 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                          13.1 ns     22097359 ns            7 live=65.536k
+find/unordered_map/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                        13.0 ns     22041165 ns            7 live=65.536k
+find/unordered_map/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                       0.267 ns       313157 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                            2.04 %          1.42 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                            22.5 ns     23763224 ns            7 live=65.536k
+find/OrderIndex/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                          22.5 ns     23720905 ns            7 live=65.536k
+find/OrderIndex/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                         0.299 ns       422716 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                              1.33 %          1.78 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_mean                         19.8 ns     23930533 ns            7 live=65.536k
+find/unordered_map/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_median                       19.8 ns     23940181 ns            7 live=65.536k
+find/unordered_map/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_stddev                      0.202 ns       193448 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:50/iterations:1/repeats:7/manual_time_cv                           1.02 %          0.81 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                         99.7 ns     67195579 ns            7 live=91.75k probe_avg=2.15917 probe_max=93
+churn/OrderIndex/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                       99.8 ns     67098257 ns            7 live=91.75k probe_avg=2.15917 probe_max=93
+churn/OrderIndex/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                      0.821 ns       729961 ns            7 live=0 probe_avg=40.2798n probe_max=0
+churn/OrderIndex/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                           0.82 %          1.09 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                      77.3 ns     52597204 ns            7 live=91.75k
+churn/unordered_map/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                    77.4 ns     52623853 ns            7 live=91.75k
+churn/unordered_map/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                   0.572 ns       177223 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                        0.74 %          0.34 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                            101 ns     69081705 ns            7 live=91.75k probe_avg=2.15989 probe_max=79
+churn/OrderIndex/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                          101 ns     68960571 ns            7 live=91.75k probe_avg=2.15989 probe_max=79
+churn/OrderIndex/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                         1.14 ns       466987 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                             1.12 %          0.68 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                        15.2 ns     12065766 ns            7 live=91.75k
+churn/unordered_map/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                      15.1 ns     12010921 ns            7 live=91.75k
+churn/unordered_map/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                     0.370 ns       159589 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                          2.43 %          1.32 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                             15.9 ns     42424922 ns            7 live=91.75k
+find/OrderIndex/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                           15.9 ns     42366867 ns            7 live=91.75k
+find/OrderIndex/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                          0.233 ns       375946 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                               1.47 %          0.89 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                          15.0 ns     34994665 ns            7 live=91.75k
+find/unordered_map/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                        15.0 ns     35003184 ns            7 live=91.75k
+find/unordered_map/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                       0.173 ns       182588 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                            1.15 %          0.52 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                            31.2 ns     46582823 ns            7 live=91.75k
+find/OrderIndex/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                          31.1 ns     46675538 ns            7 live=91.75k
+find/OrderIndex/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                         0.404 ns       694296 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                              1.30 %          1.49 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_mean                         21.9 ns     36865259 ns            7 live=91.75k
+find/unordered_map/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_median                       21.8 ns     36739188 ns            7 live=91.75k
+find/unordered_map/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_stddev                      0.377 ns       387793 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:70/iterations:1/repeats:7/manual_time_cv                           1.72 %          1.05 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                          139 ns    101456801 ns            7 live=104.857k probe_avg=2.99032 probe_max=196
+churn/OrderIndex/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                        139 ns    101795974 ns            7 live=104.857k probe_avg=2.99032 probe_max=196
+churn/OrderIndex/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                       1.18 ns       964296 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                           0.85 %          0.95 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                      80.7 ns     59741614 ns            7 live=104.857k
+churn/unordered_map/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                    80.9 ns     59820753 ns            7 live=104.857k
+churn/unordered_map/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                   0.824 ns       406706 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                        1.02 %          0.68 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                            150 ns    110470026 ns            7 live=104.857k probe_avg=2.98062 probe_max=164
+churn/OrderIndex/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                          147 ns    107577675 ns            7 live=104.857k probe_avg=2.98062 probe_max=164
+churn/OrderIndex/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                         10.5 ns      8543468 ns            7 live=0 probe_avg=48.8389n probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                             6.95 %          7.73 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                        16.6 ns     15201922 ns            7 live=104.857k
+churn/unordered_map/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                      15.5 ns     14663624 ns            7 live=104.857k
+churn/unordered_map/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                      2.35 ns      1971630 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                         14.19 %         12.97 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                             19.5 ns     70501044 ns            7 live=104.857k
+find/OrderIndex/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                           19.5 ns     68035674 ns            7 live=104.857k
+find/OrderIndex/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                          0.479 ns      5993473 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                               2.46 %          8.50 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                          15.5 ns     41697354 ns            7 live=104.857k
+find/unordered_map/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                        15.3 ns     41640700 ns            7 live=104.857k
+find/unordered_map/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                       0.384 ns       305564 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                            2.48 %          0.73 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                            37.4 ns     73149998 ns            7 live=104.857k
+find/OrderIndex/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                          37.2 ns     72567698 ns            7 live=104.857k
+find/OrderIndex/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                          1.05 ns      2722944 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                              2.81 %          3.72 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_mean                         24.4 ns     53844476 ns            7 live=104.857k
+find/unordered_map/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_median                       23.5 ns     47604570 ns            7 live=104.857k
+find/unordered_map/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_stddev                       3.86 ns     15526440 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:80/iterations:1/repeats:7/manual_time_cv                          15.84 %         28.84 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                          296 ns    230279787 ns            7 live=117.964k probe_avg=5.33944 probe_max=516
+churn/OrderIndex/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                        296 ns    230788881 ns            7 live=117.964k probe_avg=5.33944 probe_max=516
+churn/OrderIndex/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                       2.60 ns      2862863 ns            7 live=0 probe_avg=87.3357n probe_max=0
+churn/OrderIndex/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                           0.88 %          1.24 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                      83.6 ns     66969699 ns            7 live=117.964k
+churn/unordered_map/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                    83.9 ns     66904288 ns            7 live=117.964k
+churn/unordered_map/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                   0.985 ns       396082 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                        1.18 %          0.59 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                            320 ns    241770368 ns            7 live=117.964k probe_avg=5.295 probe_max=671
+churn/OrderIndex/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                          318 ns    242132679 ns            7 live=117.964k probe_avg=5.295 probe_max=671
+churn/OrderIndex/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                         4.11 ns      1400044 ns            7 live=0 probe_avg=105.881n probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                             1.29 %          0.58 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                        16.4 ns     16058156 ns            7 live=117.964k
+churn/unordered_map/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                      16.3 ns     16148024 ns            7 live=117.964k
+churn/unordered_map/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                     0.480 ns       489423 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                          2.93 %          3.05 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                             24.9 ns    158339066 ns            7 live=117.964k
+find/OrderIndex/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                           24.8 ns    159305791 ns            7 live=117.964k
+find/OrderIndex/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                          0.583 ns      2687576 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                               2.34 %          1.70 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                          15.2 ns     47285988 ns            7 live=117.964k
+find/unordered_map/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                        15.1 ns     47231731 ns            7 live=117.964k
+find/unordered_map/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                       0.212 ns       341956 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                            1.40 %          0.72 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                            58.4 ns    161469199 ns            7 live=117.964k
+find/OrderIndex/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                          58.3 ns    161613098 ns            7 live=117.964k
+find/OrderIndex/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                         0.627 ns      1036111 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                              1.08 %          0.64 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_mean                         21.5 ns     48202214 ns            7 live=117.964k
+find/unordered_map/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_median                       21.5 ns     48120822 ns            7 live=117.964k
+find/unordered_map/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_stddev                      0.184 ns       212842 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:90/iterations:1/repeats:7/manual_time_cv                           0.85 %          0.44 %             7 live=0.00%
+churn/OrderIndex/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                          785 ns    622996994 ns            7 live=124.518k probe_avg=9.59032 probe_max=1.538k
+churn/OrderIndex/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                        780 ns    619495053 ns            7 live=124.518k probe_avg=9.59032 probe_max=1.538k
+churn/OrderIndex/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                       10.3 ns      9188846 ns            7 live=0 probe_avg=76.7193n probe_max=0
+churn/OrderIndex/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                           1.31 %          1.47 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                      86.0 ns     71802468 ns            7 live=124.518k
+churn/unordered_map/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                    85.8 ns     71565531 ns            7 live=124.518k
+churn/unordered_map/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                   0.622 ns       740634 ns            7 live=0
+churn/unordered_map/random/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                        0.72 %          1.03 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                            827 ns    655727894 ns            7 live=124.518k probe_avg=10.157 probe_max=2.163k
+churn/OrderIndex/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                          822 ns    651162722 ns            7 live=124.518k probe_avg=10.157 probe_max=2.163k
+churn/OrderIndex/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                         13.9 ns     11571423 ns            7 live=0 probe_avg=86.7734n probe_max=0
+churn/OrderIndex/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                             1.67 %          1.76 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                        16.1 ns     16352898 ns            7 live=124.518k
+churn/unordered_map/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                      16.2 ns     16252849 ns            7 live=124.518k
+churn/unordered_map/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                     0.331 ns       351392 ns            7 live=0
+churn/unordered_map/fifo/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                          2.06 %          2.15 %             7 live=0.00%
+find/OrderIndex/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                             32.1 ns    451751781 ns            7 live=124.518k
+find/OrderIndex/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                           32.1 ns    450527272 ns            7 live=124.518k
+find/OrderIndex/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                          0.646 ns      5668316 ns            7 live=0
+find/OrderIndex/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                               2.01 %          1.25 %             7 live=0.00%
+find/unordered_map/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                          16.9 ns     55224536 ns            7 live=124.518k
+find/unordered_map/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                        16.9 ns     54934547 ns            7 live=124.518k
+find/unordered_map/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                       0.579 ns      1703677 ns            7 live=0
+find/unordered_map/hit/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                            3.43 %          3.09 %             7 live=0.00%
+find/OrderIndex/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                             154 ns    471125771 ns            7 live=124.518k
+find/OrderIndex/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                           155 ns    476237375 ns            7 live=124.518k
+find/OrderIndex/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                          5.12 ns     13436829 ns            7 live=0
+find/OrderIndex/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                              3.33 %          2.85 %             7 live=0.00%
+find/unordered_map/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_mean                         24.8 ns     57417015 ns            7 live=124.518k
+find/unordered_map/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_median                       24.8 ns     57688467 ns            7 live=124.518k
+find/unordered_map/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_stddev                      0.311 ns       887999 ns            7 live=0
+find/unordered_map/miss/slots:131072/load:95/iterations:1/repeats:7/manual_time_cv                           1.26 %          1.55 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                         31.7 ns     43183261 ns            7 live=20.971k probe_avg=1.00505 probe_max=2
+churn/OrderIndex/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                       31.6 ns     43211652 ns            7 live=20.971k probe_avg=1.00505 probe_max=2
+churn/OrderIndex/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                      0.457 ns       379340 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                           1.44 %          0.88 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                      46.4 ns     24627149 ns            7 live=20.971k
+churn/unordered_map/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                    46.2 ns     24758776 ns            7 live=20.971k
+churn/unordered_map/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                    1.55 ns       645174 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                        3.33 %          2.62 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                           30.0 ns     40849285 ns            7 live=20.971k probe_avg=1.00415 probe_max=3
+churn/OrderIndex/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                         30.0 ns     41125581 ns            7 live=20.971k probe_avg=1.00415 probe_max=3
+churn/OrderIndex/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                        0.741 ns       914535 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                             2.48 %          2.24 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                        16.2 ns      8912948 ns            7 live=20.971k
+churn/unordered_map/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                      16.3 ns      8902556 ns            7 live=20.971k
+churn/unordered_map/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                     0.808 ns       300585 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                          4.99 %          3.37 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                             8.84 ns     34440481 ns            7 live=20.971k
+find/OrderIndex/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                           8.74 ns     34714353 ns            7 live=20.971k
+find/OrderIndex/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                          0.316 ns       740758 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                               3.57 %          2.15 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                          10.3 ns     14292469 ns            7 live=20.971k
+find/unordered_map/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                        10.2 ns     14251223 ns            7 live=20.971k
+find/unordered_map/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                       0.268 ns       165132 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                            2.62 %          1.16 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                            17.0 ns     37046259 ns            7 live=20.971k
+find/OrderIndex/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                          17.0 ns     37129835 ns            7 live=20.971k
+find/OrderIndex/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                         0.264 ns       249510 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                              1.55 %          0.67 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_mean                         15.7 ns     15763515 ns            7 live=20.971k
+find/unordered_map/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_median                       15.5 ns     15593460 ns            7 live=20.971k
+find/unordered_map/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_stddev                      0.446 ns       388897 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:1/iterations:1/repeats:7/manual_time_cv                           2.84 %          2.47 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                        35.3 ns     72113449 ns            7 live=209.715k probe_avg=1.05552 probe_max=6
+churn/OrderIndex/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                      35.7 ns     71751528 ns            7 live=209.715k probe_avg=1.05552 probe_max=6
+churn/OrderIndex/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                      2.12 ns      1773796 ns            7 live=0 probe_avg=6.23447n probe_max=0
+churn/OrderIndex/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                          6.01 %          2.46 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                     99.9 ns    123238628 ns            7 live=209.715k
+churn/unordered_map/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                  100.0 ns    122959777 ns            7 live=209.715k
+churn/unordered_map/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                   2.00 ns      3182744 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                       2.00 %          2.58 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                          36.4 ns     73187308 ns            7 live=209.715k probe_avg=1.0554 probe_max=6
+churn/OrderIndex/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                        36.9 ns     74258644 ns            7 live=209.715k probe_avg=1.0554 probe_max=6
+churn/OrderIndex/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                        2.03 ns      2137239 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                            5.57 %          2.92 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                       16.0 ns     24055690 ns            7 live=209.715k
+churn/unordered_map/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                     16.3 ns     23995005 ns            7 live=209.715k
+churn/unordered_map/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                    0.779 ns       457187 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                         4.86 %          1.90 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                            16.5 ns     62354660 ns            7 live=209.715k
+find/OrderIndex/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                          16.5 ns     62198263 ns            7 live=209.715k
+find/OrderIndex/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                         0.593 ns      1377988 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                              3.60 %          2.21 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                         17.6 ns     98159270 ns            7 live=209.715k
+find/unordered_map/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                       17.8 ns     97518010 ns            7 live=209.715k
+find/unordered_map/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                      0.428 ns      1922389 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                           2.44 %          1.96 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                           18.4 ns     63804700 ns            7 live=209.715k
+find/OrderIndex/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                         18.5 ns     64151442 ns            7 live=209.715k
+find/OrderIndex/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                         1.08 ns      2393258 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                             5.86 %          3.75 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_mean                        24.3 ns    108839255 ns            7 live=209.715k
+find/unordered_map/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_median                      24.0 ns    102185147 ns            7 live=209.715k
+find/unordered_map/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_stddev                     0.610 ns     17539649 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:10/iterations:1/repeats:7/manual_time_cv                          2.51 %         16.12 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                        51.0 ns    169459216 ns            7 live=524.288k probe_avg=1.16814 probe_max=16
+churn/OrderIndex/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                      50.5 ns    169915229 ns            7 live=524.288k probe_avg=1.16814 probe_max=16
+churn/OrderIndex/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                      2.77 ns      3465912 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                          5.43 %          2.05 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                      221 ns    552055057 ns            7 live=524.288k
+churn/unordered_map/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                    222 ns    538435837 ns            7 live=524.288k
+churn/unordered_map/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                   32.5 ns     34557519 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                      14.68 %          6.26 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                          54.7 ns    178923604 ns            7 live=524.288k probe_avg=1.16689 probe_max=12
+churn/OrderIndex/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                        54.5 ns    178347429 ns            7 live=524.288k probe_avg=1.16689 probe_max=12
+churn/OrderIndex/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                        2.31 ns      4736062 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                            4.22 %          2.65 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                       21.4 ns     71242045 ns            7 live=524.288k
+churn/unordered_map/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                     24.0 ns     60801691 ns            7 live=524.288k
+churn/unordered_map/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                     4.49 ns     18381486 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                        21.03 %         25.80 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                            19.4 ns    147817916 ns            7 live=524.288k
+find/OrderIndex/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                          19.4 ns    147484393 ns            7 live=524.288k
+find/OrderIndex/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                         0.980 ns      5176128 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                              5.06 %          3.50 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                         29.7 ns    510444902 ns            7 live=524.288k
+find/unordered_map/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                       29.9 ns    514884117 ns            7 live=524.288k
+find/unordered_map/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                      0.896 ns     17460633 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                           3.01 %          3.42 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                           23.9 ns    152585644 ns            7 live=524.288k
+find/OrderIndex/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                         24.1 ns    150534026 ns            7 live=524.288k
+find/OrderIndex/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                         1.29 ns      5212325 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                             5.40 %          3.42 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_mean                        34.2 ns    465107417 ns            7 live=524.288k
+find/unordered_map/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_median                      34.7 ns    459184973 ns            7 live=524.288k
+find/unordered_map/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_stddev                      2.17 ns     20937986 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:25/iterations:1/repeats:7/manual_time_cv                          6.36 %          4.50 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                         107 ns    521974233 ns            7 live=943.718k probe_avg=1.40894 probe_max=35
+churn/OrderIndex/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                       109 ns    525168235 ns            7 live=943.718k probe_avg=1.40894 probe_max=35
+churn/OrderIndex/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                      2.94 ns     10789628 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                          2.74 %          2.07 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                      301 ns   1318661531 ns            7 live=943.718k
+churn/unordered_map/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                    299 ns   1333910801 ns            7 live=943.718k
+churn/unordered_map/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                   8.64 ns     36811271 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                       2.87 %          2.79 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                           127 ns    597388044 ns            7 live=943.718k probe_avg=1.41014 probe_max=30
+churn/OrderIndex/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                         128 ns    587956827 ns            7 live=943.718k probe_avg=1.41014 probe_max=30
+churn/OrderIndex/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                        5.23 ns     25561240 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                            4.11 %          4.28 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                       16.9 ns    100062426 ns            7 live=943.718k
+churn/unordered_map/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                     16.7 ns    101332437 ns            7 live=943.718k
+churn/unordered_map/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                    0.776 ns      4921339 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                         4.58 %          4.92 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                            22.7 ns    476386715 ns            7 live=943.718k
+find/OrderIndex/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                          22.2 ns    470419090 ns            7 live=943.718k
+find/OrderIndex/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                         0.775 ns     17207521 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                              3.42 %          3.61 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                         39.3 ns   1177813095 ns            7 live=943.718k
+find/unordered_map/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                       38.2 ns   1190886090 ns            7 live=943.718k
+find/unordered_map/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                       4.96 ns     30482461 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                          12.62 %          2.59 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                           34.4 ns    476806917 ns            7 live=943.718k
+find/OrderIndex/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                         33.8 ns    475053870 ns            7 live=943.718k
+find/OrderIndex/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                         3.30 ns     26222646 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                             9.60 %          5.50 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_mean                        44.7 ns   1177448450 ns            7 live=943.718k
+find/unordered_map/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_median                      44.3 ns   1175928336 ns            7 live=943.718k
+find/unordered_map/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_stddev                      1.34 ns     20536306 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:45/iterations:1/repeats:7/manual_time_cv                          3.00 %          1.74 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                         129 ns    684632676 ns            7 live=1.04858M probe_avg=1.50015 probe_max=40
+churn/OrderIndex/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                       131 ns    676838494 ns            7 live=1.04858M probe_avg=1.50015 probe_max=40
+churn/OrderIndex/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                      7.19 ns     29076392 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                          5.56 %          4.25 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                      303 ns   1494255194 ns            7 live=1.04858M
+churn/unordered_map/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                    305 ns   1494061858 ns            7 live=1.04858M
+churn/unordered_map/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                   9.59 ns     41081620 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                       3.17 %          2.75 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                           137 ns    698730665 ns            7 live=1.04858M probe_avg=1.49999 probe_max=44
+churn/OrderIndex/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                         137 ns    705324242 ns            7 live=1.04858M probe_avg=1.49999 probe_max=44
+churn/OrderIndex/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                        4.08 ns     13261627 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                            2.99 %          1.90 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                       15.9 ns    107158365 ns            7 live=1.04858M
+churn/unordered_map/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                     15.8 ns    107510374 ns            7 live=1.04858M
+churn/unordered_map/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                    0.281 ns      1706322 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                         1.77 %          1.59 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                            23.5 ns    607320756 ns            7 live=1.04858M
+find/OrderIndex/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                          23.0 ns    608961819 ns            7 live=1.04858M
+find/OrderIndex/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                         0.959 ns     11162638 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                              4.07 %          1.84 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                         39.3 ns   1366680265 ns            7 live=1.04858M
+find/unordered_map/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                       39.1 ns   1356812266 ns            7 live=1.04858M
+find/unordered_map/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                       1.44 ns     29265389 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                           3.66 %          2.14 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                           37.9 ns    625452710 ns            7 live=1.04858M
+find/OrderIndex/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                         39.1 ns    630704379 ns            7 live=1.04858M
+find/OrderIndex/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                         2.10 ns     14702151 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                             5.55 %          2.35 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_mean                        47.8 ns   1397642876 ns            7 live=1.04858M
+find/unordered_map/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_median                      47.8 ns   1389257691 ns            7 live=1.04858M
+find/unordered_map/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_stddev                     0.849 ns     35491244 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:50/iterations:1/repeats:7/manual_time_cv                          1.77 %          2.54 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                         238 ns   1615083756 ns            7 live=1.46801M probe_avg=2.17141 probe_max=127
+churn/OrderIndex/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                       233 ns   1583742091 ns            7 live=1.46801M probe_avg=2.17141 probe_max=127
+churn/OrderIndex/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                      19.6 ns    104183526 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                          8.24 %          6.45 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                      337 ns   2283344205 ns            7 live=1.46801M
+churn/unordered_map/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                    340 ns   2273960471 ns            7 live=1.46801M
+churn/unordered_map/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                   7.35 ns     37744564 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                       2.18 %          1.65 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                           273 ns   1939740597 ns            7 live=1.46801M probe_avg=2.16537 probe_max=114
+churn/OrderIndex/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                         273 ns   1926415655 ns            7 live=1.46801M probe_avg=2.16537 probe_max=114
+churn/OrderIndex/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                        12.7 ns     61777010 ns            7 live=0 probe_avg=47.0409n probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                            4.65 %          3.18 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                       17.2 ns    164218826 ns            7 live=1.46801M
+churn/unordered_map/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                     17.2 ns    165583379 ns            7 live=1.46801M
+churn/unordered_map/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                    0.305 ns      3100590 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                         1.78 %          1.89 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                            35.9 ns   1684346816 ns            7 live=1.46801M
+find/OrderIndex/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                          36.1 ns   1684095485 ns            7 live=1.46801M
+find/OrderIndex/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                          3.25 ns     37082449 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                              9.04 %          2.20 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                         46.7 ns   2166426578 ns            7 live=1.46801M
+find/unordered_map/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                       46.1 ns   2136234716 ns            7 live=1.46801M
+find/unordered_map/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                       2.31 ns     73431718 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                           4.95 %          3.39 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                           86.7 ns   1599571882 ns            7 live=1.46801M
+find/OrderIndex/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                         87.6 ns   1611607061 ns            7 live=1.46801M
+find/OrderIndex/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                         4.28 ns     45044920 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                             4.94 %          2.82 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_mean                        53.7 ns   2119848121 ns            7 live=1.46801M
+find/unordered_map/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_median                      53.9 ns   2110905605 ns            7 live=1.46801M
+find/unordered_map/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_stddev                      1.45 ns     43673324 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:70/iterations:1/repeats:7/manual_time_cv                          2.71 %          2.06 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                         352 ns   2588855689 ns            7 live=1.67772M probe_avg=3.00372 probe_max=301
+churn/OrderIndex/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                       350 ns   2560649415 ns            7 live=1.67772M probe_avg=3.00372 probe_max=301
+churn/OrderIndex/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                      9.30 ns     78994385 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                          2.64 %          3.05 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                      338 ns   2632185677 ns            7 live=1.67772M
+churn/unordered_map/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                    339 ns   2631407716 ns            7 live=1.67772M
+churn/unordered_map/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                   4.02 ns     40021558 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                       1.19 %          1.52 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                           343 ns   2675700963 ns            7 live=1.67772M probe_avg=3.00258 probe_max=277
+churn/OrderIndex/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                         349 ns   2620671685 ns            7 live=1.67772M probe_avg=3.00258 probe_max=277
+churn/OrderIndex/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                        12.5 ns     94205157 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                            3.64 %          3.52 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                       16.4 ns    179426012 ns            7 live=1.67772M
+churn/unordered_map/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                     16.5 ns    180177060 ns            7 live=1.67772M
+churn/unordered_map/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                    0.573 ns      3818463 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                         3.49 %          2.13 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                            39.4 ns   2285923240 ns            7 live=1.67772M
+find/OrderIndex/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                          36.4 ns   2298788541 ns            7 live=1.67772M
+find/OrderIndex/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                          4.62 ns     63073911 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                             11.73 %          2.76 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                         47.9 ns   2497929886 ns            7 live=1.67772M
+find/unordered_map/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                       47.6 ns   2459256443 ns            7 live=1.67772M
+find/unordered_map/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                       1.21 ns     86176912 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                           2.52 %          3.45 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                            105 ns   2315338309 ns            7 live=1.67772M
+find/OrderIndex/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                          107 ns   2336396660 ns            7 live=1.67772M
+find/OrderIndex/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                         5.66 ns     50519316 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                             5.40 %          2.18 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_mean                        53.6 ns   2427687827 ns            7 live=1.67772M
+find/unordered_map/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_median                      53.6 ns   2424908980 ns            7 live=1.67772M
+find/unordered_map/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_stddev                      1.92 ns     47563322 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:80/iterations:1/repeats:7/manual_time_cv                          3.58 %          1.96 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                         556 ns   4521653256 ns            7 live=1.88744M probe_avg=5.50264 probe_max=1.108k
+churn/OrderIndex/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                       556 ns   4521755437 ns            7 live=1.88744M probe_avg=5.50264 probe_max=1.108k
+churn/OrderIndex/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                      32.5 ns     81868411 ns            7 live=0 probe_avg=0 probe_max=0
+churn/OrderIndex/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                          5.85 %          1.81 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                      347 ns   3004981265 ns            7 live=1.88744M
+churn/unordered_map/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                    345 ns   3016644754 ns            7 live=1.88744M
+churn/unordered_map/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                   10.6 ns     88401957 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                       3.06 %          2.94 %             7 live=0.00%
+churn/OrderIndex/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                           624 ns   5258205772 ns            7 live=1.88744M probe_avg=5.55179 probe_max=1.13k
+churn/OrderIndex/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                         620 ns   5296921078 ns            7 live=1.88744M probe_avg=5.55179 probe_max=1.13k
+churn/OrderIndex/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                        28.4 ns    212073519 ns            7 live=0 probe_avg=39.4533n probe_max=0
+churn/OrderIndex/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                            4.54 %          4.03 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                       17.0 ns    190617335 ns            7 live=1.88744M
+churn/unordered_map/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                     17.1 ns    191518546 ns            7 live=1.88744M
+churn/unordered_map/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                    0.503 ns      5582459 ns            7 live=0
+churn/unordered_map/fifo/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                         2.96 %          2.93 %             7 live=0.00%
+find/OrderIndex/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                            58.0 ns   4313423957 ns            7 live=1.88744M
+find/OrderIndex/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                          55.0 ns   4289033401 ns            7 live=1.88744M
+find/OrderIndex/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                          13.3 ns    261547595 ns            7 live=0
+find/OrderIndex/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                             22.94 %          6.06 %             7 live=0.00%
+find/unordered_map/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                         49.6 ns   2811221296 ns            7 live=1.88744M
+find/unordered_map/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                       50.1 ns   2787250073 ns            7 live=1.88744M
+find/unordered_map/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                       1.19 ns     79997523 ns            7 live=0
+find/unordered_map/hit/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                           2.40 %          2.85 %             7 live=0.00%
+find/OrderIndex/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                            155 ns   4453517611 ns            7 live=1.88744M
+find/OrderIndex/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                          151 ns   4498450053 ns            7 live=1.88744M
+find/OrderIndex/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                         11.3 ns    112797815 ns            7 live=0
+find/OrderIndex/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                             7.30 %          2.53 %             7 live=0.00%
+find/unordered_map/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_mean                        53.5 ns   2768443044 ns            7 live=1.88744M
+find/unordered_map/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_median                      54.0 ns   2781336811 ns            7 live=1.88744M
+find/unordered_map/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_stddev                      2.00 ns     34585611 ns            7 live=0
+find/unordered_map/miss/slots:2097152/load:90/iterations:1/repeats:7/manual_time_cv                          3.74 %          1.25 %             7 live=0.00%
+churn/OrderIndex/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_mean                        1344 ns   1.1712e+10 ns            7 live=1.99229M probe_avg=10.5158 probe_max=3.99k
+churn/OrderIndex/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_median                      1350 ns   1.1637e+10 ns            7 live=1.99229M probe_avg=10.5158 probe_max=3.99k
+churn/OrderIndex/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_stddev                      21.4 ns    232542758 ns            7 live=0 probe_avg=83.9593n probe_max=0
+churn/OrderIndex/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_cv                          1.59 %          1.99 %             7 live=0.00% probe_avg=0.00% probe_max=0.00%
+churn/unordered_map/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_mean                      345 ns   3135253014 ns            7 live=1.99229M
+churn/unordered_map/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_median                    347 ns   3145361515 ns            7 live=1.99229M
+churn/unordered_map/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_stddev                   4.64 ns     40954821 ns            7 live=0
+churn/unordered_map/random/slots:2097152/load:95/iterations:1/repeats:7/manual_time_cv                       1.34 %          1.31 %             7 live=0.00%

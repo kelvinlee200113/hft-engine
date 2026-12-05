@@ -305,3 +305,145 @@ build.
 Note: the realized overhead over book-only was ~12×, not the 100× hedge —
 the amortized full-sweep cadence keeps audit cost a small constant
 fraction at scale.
+
+## OrderIndex vs `std::unordered_map` (December 2026, current revision)
+
+These runs postdate the September 2026 fixes and use the current sources.
+Raw results and experiment code: [docs/evidence/2026-12-orderindex](docs/evidence/2026-12-orderindex/README.md).
+
+**Question.** `OrderIndex` (linear probing, splitmix64, backward-shift
+deletion, at most half full) was built to avoid allocation on the hot path.
+Is it also faster than `std::unordered_map`, when does it lose, and why?
+
+### Environments
+
+| Label | Machine | Notes |
+|---|---|---|
+| ARM VM | UTM Ubuntu arm64 VM on Apple M4 Pro | No hardware counters in the guest. |
+| x86 | AWS `c7i-flex.large`, Intel Xeon 8488C | Shared machine, pinned to one CPU, no hardware counters. |
+
+Compare ratios within one machine and one test. Absolute times differ by
+machine, and the VM numbers are not latency claims.
+
+### Method
+
+- **Hash table only** (`hft_bench_index`). Each step is one cancel and one add,
+  so the live count and the load stay fixed. Adds use new IDs; the cancel
+  order is random or oldest-first. Varies table size (2K, 16K, 131K and 2M
+  slots: 48 KB to 48 MB) and load (1–95%). Also find hit and find miss.
+  Prefill and warm-up are untimed; 262,144 timed pairs; median of 7.
+- **Full book** (`hft_bench_book`). The same events through three books that
+  differ only in the ID lookup: `unordered_map` with buckets reserved,
+  `OrderIndex`, and a direct array (index = order ID) as a near-free floor.
+  The simulator stream fills the book with 1M untimed events, then 1M events
+  are timed. Median of 15 fresh books. Every book must end in the same state.
+- **Per-event tail** (`x86/p99.cpp`, x86 only). Each event is timed alone with
+  the fenced time-stamp counter. The fences stop overlap, so values are higher
+  than batch averages and include about 24 ns of timer cost. Seven rounds,
+  variants interleaved; the result is the median of the seven per-round p99s.
+- **Allocations** (`hft_alloc_test`). Global `operator new` (and `malloc` on
+  glibc) are replaced with counting versions while the hot path runs.
+
+### Results
+
+**Full book, simulator stream** (ns per event, median of 15):
+
+| ID lookup | ARM VM | x86 (two runs) |
+|---|---:|---:|
+| `std::unordered_map` | 26.5–26.8 | 60.9 / 60.9 |
+| `OrderIndex` | 25.2–25.6 | 47.2 / 45.9 |
+| Direct array (floor) | 8.8 | 18.8 / 18.8 |
+
+`OrderIndex` is about 1.05× faster on the ARM VM and about 1.3× on x86. The
+floor shows the lookup is about 60% of the book's time on x86.
+
+**Per-event tail, x86** (ns, median of 7 rounds, range in brackets):
+
+| ID lookup | p50 | p99 |
+|---|---:|---:|
+| `std::unordered_map` | 117 | 434 (341–580) |
+| `OrderIndex` | 100 | 288 (228–398) |
+| Direct array | 53 | 294 (265–461) |
+
+`OrderIndex` had the lower p99 in 7 of 7 rounds (1.2–1.8×). The direct array
+has about the same p99, so the ID lookup does not set the book's p99.
+
+**Load** (hash table only, ARM VM, 131K slots, random cancels, ns per pair):
+
+| Load | 1% | 10% | 25% | 45% | 50% | 70% | 80% | 90% | 95% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `OrderIndex` | 3.7 | 8.3 | 17.2 | 36.2 | 41.1 | 64.9 | 93.1 | 208.5 | 534.3 |
+| `std::unordered_map` | 24.2 | 35.4 | 38.5 | 39.2 | 40.7 | 42.8 | 41.7 | 41.1 | 42.6 |
+
+The lead shrinks as the table fills and reaches break-even near 50%, which
+supports the half-full cap. The first measurement (1,024 IDs in 131,072 slots,
+0.8% load, macOS) showed about 6×; that result does not hold at the engine's
+load of about 45%.
+
+**Size** (hash table only, x86, random cancels, ns per pair, `OrderIndex` / `unordered_map`):
+
+| Slots (table size) | 1% load | 45% load |
+|---|---:|---:|
+| 2K (48 KB) | 4.4 / 33.8 | 39.4 / 35.7 |
+| 16K (384 KB) | 4.4 / 34.8 | 43.3 / 41.2 |
+| 131K (3 MB, production) | 9.0 / 37.4 | 55.9 / 59.9 |
+| 2M (48 MB) | 31.6 / 46.2 | 109 / 299 |
+
+At 45% load the small tables tie; at 48 MB `OrderIndex` is about 2.7× faster.
+
+**Worst case: oldest-first cancels.** `unordered_map` stays near 15 ns per pair
+at every size and at both loads measured on x86 (1% and 45%). At 45% load it is about 3.6× faster than `OrderIndex`
+(15.8 vs. 57.4 ns). In the full book on the ARM VM: 10.1 vs. 22.8 ns.
+
+**Hash function worst case.** IDs whose homes are consecutive (what an
+identity hash does to consecutive IDs) make one long run: 65,676 ns per pair
+at 45% load, against 39 ns with splitmix64 (ARM VM).
+
+**Allocations.** Zero heap allocations over 1M simulator events, on every
+rejection path, and on ring → sequence check → book → log. A reserved
+`unordered_map` still allocates once per insert.
+
+### Why it slows down as it fills
+
+- **Not mainly cache.** The 48 KB table, which fits in L1, slows about 9×
+  from 1% to 45% load (x86: 4.4 → 39.4 ns).
+- **Not mainly extra slot checks.** At 45% load, a random and a repeated cancel
+  order check about 6 slots per pair, but the repeated order is about 7× faster
+  (x86, 131K slots: 44–46 vs. 6–7 ns).
+- **Best explanation: branch misprediction** on the "stop probing here?"
+  branch. Not proven: the branch-miss counter was not available on either
+  machine.
+
+### Variants tried (not shipped)
+
+Full book, simulator stream, change against `OrderIndex` (negative = faster):
+
+| Variant | ARM VM | x86 | Notes |
+|---|---:|---:|---|
+| Swiss-style SIMD group probing (16 tags per compare) | −42 to −43% | −36 to −39% | About 20–30% slower at 1% load. p99 307 (235–344) vs. 288: not better. Oldest-first, ARM VM: 22.8 → 11.7 ns. |
+| Bigger table (2× slots) | −37% | −26 to −30% | 3 → 6 MB. p99 worse: 408 (341–477) vs. 288. |
+| Robin Hood | −15% | −14 to −15% | |
+| Search once per cancel | −1% | −3% | Within noise. |
+
+`OrderIndex` stays the production table. The SIMD variant would replace it only
+if a bare-metal x86 run shows all three: a faster average outside the noise, a
+faster oldest-first case, and a p99 that is not worse.
+
+### Not yet measured
+
+- Branch-miss, cache-miss and TLB-miss counts per event (needs bare metal).
+- Why `OrderIndex` has the lower p99. No allocation is a likely cause, not an
+  isolated one.
+- Which events form the slowest 1% (adds or cancels).
+- Bursts of adds or cancels. The tests above hold the load fixed or follow the
+  simulator stream.
+
+### Rerun
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake --build build -j --target hft_bench_index hft_bench_book hft_alloc_test
+./build/hft_alloc_test
+./build/hft_bench_book
+./build/hft_bench_index   # long: four sizes × nine loads
+```

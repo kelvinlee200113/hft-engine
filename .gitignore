@@ -13,3 +13,7 @@ docs/hft-engine-mvp-prd.md
 
 # macOS
 .DS_Store
+
+# Local scratch output and presentation drafts
+output/
+docs/presentations/

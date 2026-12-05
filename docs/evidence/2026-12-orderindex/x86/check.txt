@@ -1,0 +1,25 @@
+ok search_once slots=1024 cap=45% dense=0 final=460
+ok simd slots=1024 cap=45% dense=0 final=460
+ok simd slots=64 cap=45% dense=0 final=28
+ok robin slots=1024 cap=45% dense=0 final=460
+ok robin slots=64 cap=45% dense=0 final=28
+ok search_once slots=64 cap=45% dense=0 final=28
+ok search_once slots=1024 cap=45% dense=1 final=371
+ok simd slots=1024 cap=45% dense=1 final=371
+ok simd slots=64 cap=45% dense=1 final=22
+ok robin slots=1024 cap=45% dense=1 final=371
+ok robin slots=64 cap=45% dense=1 final=22
+ok search_once slots=64 cap=45% dense=1 final=22
+ok search_once slots=1024 cap=95% dense=0 final=972
+ok simd slots=1024 cap=95% dense=0 final=972
+ok simd slots=64 cap=95% dense=0 final=60
+ok robin slots=1024 cap=95% dense=0 final=972
+ok robin slots=64 cap=95% dense=0 final=60
+ok search_once slots=64 cap=95% dense=0 final=60
+ok search_once slots=1024 cap=95% dense=1 final=836
+ok simd slots=1024 cap=95% dense=1 final=836
+ok simd slots=64 cap=95% dense=1 final=47
+ok robin slots=1024 cap=95% dense=1 final=836
+ok robin slots=64 cap=95% dense=1 final=47
+ok search_once slots=64 cap=95% dense=1 final=47
+check exit 0

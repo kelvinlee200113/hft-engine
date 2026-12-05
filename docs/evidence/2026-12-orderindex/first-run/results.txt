@@ -1,0 +1,13 @@
+Index capacity: 131072; live IDs: 1024; pairs per run: 262144
+Compiler: 15.2.0
+Standard library: libstdc++ (20250808)
+Baseline buckets: 1031
+Untimed replay verified every erase/insert and all final mappings.
+Run 1: OrderIndex 4.36, unordered_map 27.04 ns/pair
+Run 2: OrderIndex 3.87, unordered_map 26.82 ns/pair
+Run 3: OrderIndex 4.01, unordered_map 23.10 ns/pair
+Run 4: OrderIndex 3.22, unordered_map 22.14 ns/pair
+Run 5: OrderIndex 3.19, unordered_map 21.16 ns/pair
+OrderIndex: median 3.87 ns/pair, range 3.19–4.36 ns/pair
+std::unordered_map: median 23.10 ns/pair, range 21.16–27.04 ns/pair
+All timed runs finished with the expected 1024 mappings.

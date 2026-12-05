@@ -120,6 +120,9 @@ and latency driver.
 | `hft_bench_meta` | Virtual-counter metadata and timer checks. |
 | `hft_bench_tech` | Isolated optimization comparisons. |
 | `hft_bench_latency` | Free-run calibration and paced tick-to-book latency. |
+| `hft_bench_index` | `OrderIndex` vs. `std::unordered_map`: table size × load × cancel order. |
+| `hft_bench_book` | Whole book with three ID lookups: `unordered_map`, `OrderIndex`, direct array. |
+| `hft_alloc_test` | Counts heap allocations on the hot path; expects zero. |
 
 Current source hashes, Release/TSAN checks, and new Docker measurements are in
 [the September 9 verification record](docs/verification-2026-09-09.md).
@@ -145,6 +148,32 @@ The TSAN path runs the test suite with a 10-million-iteration SPSC stress test, 
 by a 10-million-operation fuzz run.
 
 ## Results
+
+### Order-ID lookup: `OrderIndex` vs. `std::unordered_map` (December 2026)
+
+Measured on the current revision. The same events run through the full book with
+only the ID lookup changed, plus a hash-table-only sweep over size, load and cancel
+order. Machines: a UTM arm64 VM on Apple M4 Pro, and a shared AWS x86 instance
+(`c7i-flex.large`) without hardware counters. Ratios only.
+
+| Finding | Result |
+|---|---|
+| Full book, simulator stream, about 45% load | About **1.3×** faster than `unordered_map` on x86 (1.05× on the ARM VM). |
+| Per-event p99, x86 | About **1.5×** lower; lower in 7 of 7 rounds. |
+| Share of book time in the lookup | About 60% on x86, from a near-free direct-array floor. |
+| Load sweep | Lead shrinks as the table fills; break-even near 50%, which supports the half-full cap. |
+| Worst case: oldest-first cancels | `unordered_map` is about **3.6×** faster. |
+| Hot-path heap allocations | **Zero** over 1M simulator events. |
+
+The slowdown as the table fills is not mainly cache (an L1-sized table slows about
+9×) and not mainly extra slot checks (a repeated cancel order with the same checks is
+about 7× faster). Branch misprediction is the best explanation; it is not proven,
+because neither machine exposed the branch-miss counter. A Swiss-style SIMD variant
+was 36–43% faster on average and fixed most of the worst case on ARM, but its x86 p99
+was not better, so it is not shipped. Method, full tables and raw data are in
+`bench_results.md`.
+
+### Historical results
 
 > Historical measurements below predate the September 2026 correctness repairs.
 > The simulator and book-failure accounting changed; throughput and latency
