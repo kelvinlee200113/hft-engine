@@ -10,6 +10,24 @@ pipeline, two SPSC rings, a single-owner limit order book, and off-path logging.
 There is no exchange connection or trade matching. The project is about the infrastructure:
 memory ownership, concurrency, predictable allocation, testing, and measurement.
 
+## Key results
+
+Current-revision measurements. Each row names its machine; the evidence links hold the
+raw output and method.
+
+| Result | Value | Machine | Evidence |
+|---|---|---|---|
+| Order-book p99 latency, `OrderIndex` vs. a reserved `std::unordered_map` | **34% lower** (288 vs. 434 ns, median of 7 interleaved rounds; lower in 7 of 7) | Shared AWS x86 (`c7i-flex.large`), pinned | [p99 output](docs/evidence/2026-12-orderindex/x86/p99.txt), [method](bench_results.md) |
+| SPSC transfer throughput, cached vs. uncached peer sequences | **15.3×** (95% CI 15.1–15.6) | Docker Linux ARM64 on Apple M4 Pro, 2 threads | [technique output](docs/evidence/2026-09-09/docker-techniques.md) |
+| Engine throughput, latency recording off | **30.6M events/s** (median of 5 passes) | Docker Linux ARM64 on Apple M4 Pro | [latency output](docs/evidence/2026-09-09/docker-latency.md) |
+| Deterministic fuzz, seed 42 | **100M operations**, every invariant held | macOS ARM64, GCC 15.2 | [verification record](docs/verification-2026-09-09.md) |
+| ThreadSanitizer | 10M-iteration SPSC stress test and 10M-operation fuzz run, no warnings | Docker Linux ARM64, GCC 11.4 | [verification record](docs/verification-2026-09-09.md) |
+
+The `OrderIndex` win depends on load and cancel order; see
+[Order-ID lookup](#order-id-lookup-orderindex-vs-stdunordered_map-december-2026) for where it
+loses. The historical tables further down predate the September 2026 correctness repairs and
+are superseded by this table.
+
 ## Architecture
 
 The simulator publishes events to the first SPSC ring. One thread owns and updates the
@@ -175,9 +193,10 @@ was not better, so it is not shipped. Method, full tables and raw data are in
 
 ### Historical results
 
-> Historical measurements below predate the September 2026 correctness repairs.
-> The simulator and book-failure accounting changed; throughput and latency
-> require remeasurement. The prefetch bounds were also repaired. These tables
+> **Superseded.** Historical measurements below predate the September 2026 correctness
+> repairs. The simulator and book-failure accounting changed, and the prefetch bounds
+> were repaired. Current numbers are in [Key results](#key-results) and the
+> [September 9 verification record](docs/verification-2026-09-09.md). These tables
 > are retained as historical evidence, not current-revision performance claims.
 
 
