@@ -24,8 +24,8 @@ raw output and method.
 | ThreadSanitizer | 10M-iteration SPSC stress test and 10M-operation fuzz run, no warnings | Docker Linux ARM64, GCC 11.4 | [verification record](docs/verification-2026-09-09.md) |
 
 The `OrderIndex` win depends on load and cancel order; see
-[Order-ID lookup](#order-id-lookup-orderindex-vs-stdunordered_map-december-2026) for where it
-loses. The historical tables further down predate the September 2026 correctness repairs and
+[Order-ID lookup](#order-id-lookup-orderindex-vs-stdunordered_map) for where it
+loses. The historical tables further down predate the correctness repairs and
 are superseded by this table.
 
 ## Architecture
@@ -106,7 +106,7 @@ a bounded live-ID ledger so normal generated adds and cancels are applicable.
 Build the project and run its main correctness checks:
 
 ```bash
-git clone https://github.com/kelvinlee200113/hft-engine-mvp.git
+git clone https://github.com/kelvinlee200113/hft-engine.git
 cd hft-engine-mvp
 ./build.sh
 ```
@@ -143,7 +143,7 @@ and latency driver.
 | `hft_alloc_test` | Counts heap allocations on the hot path; expects zero. |
 
 Current source hashes, Release/TSAN checks, and new Docker measurements are in
-[the September 9 verification record](docs/verification-2026-09-09.md).
+[the verification record](docs/verification-2026-09-09.md).
 Historical benchmark notes live in `bench_results.md`.
 
 ### Dependencies
@@ -167,7 +167,7 @@ by a 10-million-operation fuzz run.
 
 ## Results
 
-### Order-ID lookup: `OrderIndex` vs. `std::unordered_map` (December 2026)
+### Order-ID lookup: `OrderIndex` vs. `std::unordered_map`
 
 Measured on the current revision. The same events run through the full book with
 only the ID lookup changed, plus a hash-table-only sweep over size, load and cancel
@@ -193,10 +193,10 @@ was not better, so it is not shipped. Method, full tables and raw data are in
 
 ### Historical results
 
-> **Superseded.** Historical measurements below predate the September 2026 correctness
+> **Superseded.** Historical measurements below predate the correctness
 > repairs. The simulator and book-failure accounting changed, and the prefetch bounds
 > were repaired. Current numbers are in [Key results](#key-results) and the
-> [September 9 verification record](docs/verification-2026-09-09.md). These tables
+> [verification record](docs/verification-2026-09-09.md). These tables
 > are retained as historical evidence, not current-revision performance claims.
 
 
