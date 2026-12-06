@@ -21,7 +21,7 @@ Machines:
 | `x86/variants-{1,2}.json` | x86 | Experimental variants, two runs. |
 | `x86/p99.txt` | x86 | Per-event percentiles, 7 interleaved rounds (`x86/p99.cpp`). |
 | `x86/predict.txt` | x86 | Random vs. repeated cancel order at equal slot checks (`predict.cpp`). |
-| `x86/sweep-partial.log` | x86 | `hft_bench_index`, 1% and 45% load at all four sizes. |
+| `x86/sweep-partial.log` | x86 | `hft_bench_index`, all sizes and loads. Missing: the 48 MB runs at 95% for oldest-first and find, and the consecutive-homes worst case. |
 | `x86/check.txt` | x86 | Variant correctness check (`variants/check.cpp`). |
 
 Variant code: `bench_variants.cpp` is an extended copy of `src/bench_book.cpp`

@@ -376,7 +376,8 @@ has about the same p99, so the ID lookup does not set the book's p99.
 | `std::unordered_map` | 24.2 | 35.4 | 38.5 | 39.2 | 40.7 | 42.8 | 41.7 | 41.1 | 42.6 |
 
 The lead shrinks as the table fills and reaches break-even near 50%, which
-supports the half-full cap. The first measurement (1,024 IDs in 131,072 slots,
+supports the half-full cap. The same sweep on x86 crosses at 50% exactly
+(64.2 vs. 64.3 ns); at 70% `OrderIndex` is about 1.3× slower (99.8 vs. 77.4 ns). The first measurement (1,024 IDs in 131,072 slots,
 0.8% load, macOS) showed about 6×; that result does not hold at the engine's
 load of about 45%.
 
@@ -391,8 +392,8 @@ load of about 45%.
 
 At 45% load the small tables tie; at 48 MB `OrderIndex` is about 2.7× faster.
 
-**Worst case: oldest-first cancels.** `unordered_map` stays near 15 ns per pair
-at every size and at both loads measured on x86 (1% and 45%). At 45% load it is about 3.6× faster than `OrderIndex`
+**Worst case: oldest-first cancels.** On x86 with the production table,
+`unordered_map` stays at 15–16 ns per pair from 1% to 95% load. At 45% load it is about 3.6× faster than `OrderIndex`
 (15.8 vs. 57.4 ns). In the full book on the ARM VM: 10.1 vs. 22.8 ns.
 
 **Hash function worst case.** IDs whose homes are consecutive (what an
