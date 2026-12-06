@@ -107,7 +107,7 @@ Build the project and run its main correctness checks:
 
 ```bash
 git clone https://github.com/kelvinlee200113/hft-engine.git
-cd hft-engine-mvp
+cd hft-engine
 ./build.sh
 ```
 
